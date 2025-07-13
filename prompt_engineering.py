@@ -8,7 +8,6 @@ from torchvision.ops import nms
 from transformers import Owlv2Processor, Owlv2ForObjectDetection
 from PIL import Image, ImageDraw, ImageFont
 
-
 IMAGE_DIR   = Path("dataset/img")
 OUTPUT_DIR  = Path("results/prediction_with_multiple_text")
 
@@ -94,6 +93,7 @@ for img_path in IMAGE_DIR.glob("*"):
     orig = Image.open(img_path).convert("RGB")
     img_resized = orig.resize((TARGET_SIZE, TARGET_SIZE), Image.BILINEAR)
     w, h = img_resized.size
+    img_stem = img_path.stem
 
     for cls, prompts in QUERY_PROMPTS.items():
         for prompt in prompts:
@@ -115,7 +115,6 @@ for img_path in IMAGE_DIR.glob("*"):
                 threshold=TEXT_THRESHOLD
             )
 
-            # 빈 결과 처리
             if not results or results[0]["boxes"].numel() == 0:
                 print(f"  [INFO] No box for {cls} – {prompt}")
                 continue
@@ -126,7 +125,6 @@ for img_path in IMAGE_DIR.glob("*"):
 
             keep = nms(boxes, scores, IOU_THRESHOLD)
 
-            # 시각화
             vis_img = img_resized.copy()
             draw = ImageDraw.Draw(vis_img)
             records = []
@@ -152,16 +150,18 @@ for img_path in IMAGE_DIR.glob("*"):
                     "prompt": prompt
                 })
 
-            # 저장 폴더 경로
-            safe_prompt = quote(prompt.replace(" ", "_"), safe="")
-            out_subdir = OUTPUT_DIR / f"{img_path.stem}-{cls}-{safe_prompt}"
-            out_subdir.mkdir(parents=True, exist_ok=True)
+            # 저장 폴더 경로: results/원본이미지이름/클래스
+            subdir = OUTPUT_DIR / img_stem / cls
+            subdir.mkdir(parents=True, exist_ok=True)
 
-            out_img = out_subdir / f"{cls}_{safe_prompt}_{img_path.name}"
-            out_json = out_subdir / f"{img_path.stem}.json"
+            # 저장 파일명: 원본이미지이름_클래스_prompt.jpg
+            safe_prompt = quote(prompt.replace(" ", "_"), safe="")
+            filename_base = f"{img_stem}_{cls}_{safe_prompt}"
+            out_img = subdir / f"{filename_base}.jpg"
+            out_json = subdir / f"{filename_base}.json"
 
             vis_img.save(out_img)
             with open(out_json, "w", encoding="utf-8") as fp:
                 json.dump(records, fp, ensure_ascii=False, indent=2)
 
-            print(f"  [OK] Saved → {out_img.name}")
+            print(f"  [OK] Saved → {out_img.relative_to(OUTPUT_DIR)}")
