@@ -6,7 +6,30 @@ from pathlib import Path
 import torch
 from torchvision.ops import nms
 from transformers import Owlv2Processor, Owlv2ForObjectDetection
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ExifTags
+
+def load_image_with_correct_orientation(image_path):
+    image = Image.open(image_path)
+
+    # EXIF Orientation 처리
+    try:
+        exif = image._getexif()
+        if exif is not None:
+            orientation_tag = next(
+                k for k, v in ExifTags.TAGS.items() if v == 'Orientation'
+            )
+            orientation = exif.get(orientation_tag, None)
+
+            if orientation == 3:
+                image = image.rotate(180, expand=True)
+            elif orientation == 6:
+                image = image.rotate(270, expand=True)
+            elif orientation == 8:
+                image = image.rotate(90, expand=True)
+    except Exception as e:
+        pass  # EXIF 정보 없으면 무시
+
+    return image.convert("RGB")
 
 # 설정
 IMAGE_DIR = Path("dataset/img")
@@ -21,39 +44,83 @@ else:
     DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 QUERY_PROMPTS = {
-    "Tomb": [
-        "Korean burial mound", "ancient tomb site", "grave mound",
-        "traditional burial mound", "burial site covered with grass"
+     "Vehicle": [
+        "car",
+        "Truck",
+        "road",
+        # "isolated tree canopy",
+        # "deciduous tree",
+        # "single tall tree",
+        # "mature oak tree"
+
+        # # failed list
+        # "A leafless tree",
+        # "green leafed tree",
+        # "plant"
+        # "A bare tree",
+        # "A tree with bare branches",
     ],
-    "Tree": [
-        "isolated tree canopy", "deciduous tree", "single tall tree",
-        "green leafed tree", "mature oak tree"
-    ],
-    "Greenhouse": [
-        "plastic greenhouse", "glass greenhouse structure", "hoop house greenhouse",
-        "abandoned greenhouse frame", "greenhouse with plastic cover"
-    ],
-    "Building": [
-        "single story building", "flat roof house", "residential building structure",
-        "industrial shed building", "roofed concrete building"
-    ],
-    "Field": [
-        "agricultural field", "plowed farmland", "cultivated crop field",
-        "rice paddy field", "open grass field"
-    ],
-    "Container": [
-        "shipping container", "cargo container", "metal storage container",
-        "freight container box", "stacked container unit"
-    ]
+    # "Tomb": [
+    #     "Korean burial mound",
+    #     "ancient tomb site",
+    #     "grave mound",
+    #     "traditional burial mound",
+    #     "burial site covered with grass"
+    # ],
+    # "Tree": [
+    #     "forest",
+    #
+    #
+    #     # "isolated tree canopy",
+    #     # "deciduous tree",
+    #     # "single tall tree",
+    #     # "mature oak tree"
+    #
+    #     # # failed list
+    #     # "A leafless tree",
+    #     # "green leafed tree",
+    #     # "plant"
+    #     # "A bare tree",
+    #     # "A tree with bare branches",
+    # ],
+    # "Greenhouse": [
+    #     "plastic greenhouse",
+    #     "glass greenhouse structure",
+    #     "hoop house greenhouse",
+    #     "abandoned greenhouse frame",
+    #     "greenhouse with plastic cover"
+    # ],
+    # "Building": [
+    #     "single story building",
+    #     "flat roof house",
+    #     "residential building structure",
+    #     "industrial shed building",
+    #     "roofed concrete building"
+    # ],
+    # "Field": [
+    #     "agricultural field",
+    #     "plowed farmland",
+    #     "cultivated crop field",
+    #     "rice paddy field",
+    #     "open grass field"
+    # ],
+    # "Container": [
+    #     "shipping container",
+    #     "cargo container",
+    #     "metal storage container",
+    #     "freight container box",
+    #     "stacked container unit"
+    # ]
 }
 
 COLOR_MAP = {
-    "Tomb":       (0,   0, 255),
-    "Tree":       (0, 255,   0),
-    "Greenhouse": (255, 0,   0),
-    "Building":   (0, 255, 255),
-    "Field":      (255, 0, 255),
-    "Container":  (255, 255,   0),
+    "Tomb":       (0,   0, 255), # Blue
+    "Tree":       (0, 255,   0), # Green
+    "Greenhouse": (255, 0,   0), # Red
+    "Building":   (0, 255, 255), # Cyan
+    "Field":      (255, 0, 255), # Margenta
+    "Container":  (255, 255,   0), # Yellow
+    "Vehicle":  (0, 0,   0), # Yellow
 }
 
 # 모델 및 프로세서 로드
@@ -76,9 +143,12 @@ for img_path in IMAGE_DIR.glob("*"):
         continue
 
     print(f"\n▶ Processing {img_path.name} …")
-    orig = Image.open(img_path).convert("RGB")
+    # orig = Image.open(img_path).convert("RGB")
+    orig = load_image_with_correct_orientation(img_path)
     img_resized = orig.resize((TARGET_SIZE, TARGET_SIZE), Image.BILINEAR)
     w, h = img_resized.size
+
+    all_boxes, all_scores, all_labels = [], [], []
 
     for cls, prompts in QUERY_PROMPTS.items():
         for prompt in prompts:
@@ -96,6 +166,12 @@ for img_path in IMAGE_DIR.glob("*"):
                 target_sizes=torch.tensor([[h, w]], device=DEVICE),
                 threshold=TEXT_THRESHOLD
             )
+
+            for res in results:
+                for box, score in zip(res["boxes"], res["scores"]):
+                    all_boxes.append(box)
+                    all_scores.append(score)
+                    all_labels.append(cls)
 
             # 빈 결과 예외 처리
             if not results or len(results[0]["boxes"]) == 0:
@@ -158,8 +234,52 @@ for img_path in IMAGE_DIR.glob("*"):
                 "scores": ";".join(score_values)
             })
 
+    if not all_boxes:
+        print(f"  [WARN] No detections for {img_path.name}")
+        continue
+
+    boxes_t = torch.stack(all_boxes)
+    scores_t = torch.stack(all_scores)
+    keep_all = nms(boxes_t, scores_t, IOU_THRESHOLD)
+
+    draw = ImageDraw.Draw(img_resized)
+    records = []
+    for i in keep_all:
+        x1, y1, x2, y2 = boxes_t[i].tolist()
+        x1, y1 = max(0, x1), max(0, y1)
+        x2, y2 = min(w, x2), min(h, y2)
+        label = all_labels[i]
+        score = float(scores_t[i])
+        color = COLOR_MAP.get(label, (255, 255, 255))
+
+        # 박스
+        draw.rectangle([x1, y1, x2, y2], outline=color, width=3)
+        # 텍스트 배경 + 텍스트
+        txt = f"{label}: {score:.2f}"
+        tx0, ty0, tx1, ty1 = draw.textbbox((x1, y1), txt, font=font)
+        draw.rectangle([tx0, ty0, tx1, ty1], fill=color)
+        draw.text((x1, y1), txt, fill=(255, 255, 255), font=font)
+
+        records.append({
+            "label": label,
+            "score": score,
+            "box": [round(x1, 2), round(y1, 2), round(x2, 2), round(y2, 2)]
+        })
+
+    # 7) 결과 저장
+    out_img = OUTPUT_DIR / img_path.name
+    out_json = OUTPUT_DIR / f"{img_path.stem}.json"
+    img_resized.save(out_img)
+    with open(out_json, "w", encoding="utf-8") as fp:
+        json.dump(records, fp, ensure_ascii=False, indent=2)
+
+    print(f"  [OK] Saved → {out_img.name}, {out_json.name}")
+
 # CSV 저장
 df = pd.DataFrame(csv_records)
 csv_path = OUTPUT_DIR / "result_prediction_with_multiple_text_stat.csv"
 df.to_csv(csv_path, index=False)
 print(f"\n✅ CSV saved: {csv_path}")
+
+
+
