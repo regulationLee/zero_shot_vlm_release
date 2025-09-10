@@ -32,7 +32,7 @@ def load_image_with_correct_orientation(image_path):
     return image.convert("RGB")
 
 # 설정
-IMAGE_DIR = Path("dataset/img")
+IMAGE_DIR = Path("dataset/images")
 OUTPUT_DIR = Path("results/prediction_with_multiple_text")
 TARGET_SIZE = 768
 TEXT_THRESHOLD = 0.3

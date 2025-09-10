@@ -3,7 +3,7 @@ from PIL import Image, ImageDraw, ImageFont, ExifTags
 from collections import defaultdict
 
 # 설정
-IMAGE_DIR = "dataset/img"
+IMAGE_DIR = "dataset/images"
 LABEL_DIR = "dataset/labels"
 OUTPUT_DIR = "dataset/resized_GT"
 TARGET_SIZE = 768

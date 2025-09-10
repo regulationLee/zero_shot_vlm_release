@@ -1,0 +1,227 @@
+import os, csv, random
+from pathlib import Path
+from typing import Dict, List, Tuple, Any, Iterable, Union
+import numpy as np
+from PIL import Image, ImageOps, ImageDraw, ImageFont
+import torch
+from transformers import Owlv2Processor, Owlv2ForObjectDetection
+
+def l2norm_t(x: torch.Tensor, dim=-1, eps=1e-8):
+    return x / x.norm(p=2, dim=dim, keepdim=True).clamp_min(eps)
+
+
+def cosine_mat(E: np.ndarray, P: np.ndarray) -> np.ndarray:
+    """E: [N,D], P: [C,D] (both L2) -> [N,C] cosine"""
+    return (E @ P.T).astype(np.float32)
+
+
+def boxes_cxcywh_to_xyxy_norm(a: np.ndarray) -> np.ndarray:
+    c = a[:, 0]
+    d = a[:, 1]
+    w = a[:, 2]
+    h = a[:, 3]
+    return np.stack([c - w / 2, d - h / 2, c + w / 2, d + h / 2], axis=1).astype(np.float32)
+
+def boxes_cxcywh_to_xyxy_norm_tensor(a: torch.Tensor) -> torch.Tensor:
+    """
+    Convert boxes from (cx, cy, w, h) to (x1, y1, x2, y2) using PyTorch tensor.
+    a: (N, 4) tensor on GPU or CPU
+    returns: (N, 4) tensor
+    """
+    c = a[:, 0]
+    d = a[:, 1]
+    w = a[:, 2]
+    h = a[:, 3]
+
+    x1 = c - w / 2
+    y1 = d - h / 2
+    x2 = c + w / 2
+    y2 = d + h / 2
+
+    return torch.stack([x1, y1, x2, y2], dim=1)
+
+
+def iou_xyxy(A, B):
+    if A.size == 0 or B.size == 0:
+        return np.zeros((A.shape[0], B.shape[0]), np.float32)
+
+    a = A[:, None, :];
+    b = B[None, :, :]
+    ix1 = np.maximum(a[..., 0], b[..., 0])
+    iy1 = np.maximum(a[..., 1], b[..., 1])
+    ix2 = np.minimum(a[..., 2], b[..., 2])
+    iy2 = np.minimum(a[..., 3], b[..., 3])
+
+    iw = np.clip(ix2 - ix1, 0, None)
+    ih = np.clip(iy2 - iy1, 0, None)
+    inter = iw * ih
+
+    ua = (a[..., 2] - a[..., 0]) * (a[..., 3] - a[..., 1]) + (b[..., 2] - b[..., 0]) * (
+                b[..., 3] - b[..., 1]) - inter + 1e-8
+    return (inter / ua).astype(np.float32)
+
+
+def nms_xyxy(boxes, scores, iou_thr):
+    if len(boxes) == 0: return []
+    order = scores.argsort()[::-1]
+    keep = []
+    while order.size > 0:
+        i = order[0]
+        keep.append(i)
+        rest = order[1:]
+        if rest.size == 0:
+            break
+
+        ious = iou_xyxy(boxes[i:i + 1], boxes[rest]).reshape(-1)
+        rest = rest[ious <= iou_thr]
+        order = rest
+    return keep
+
+
+def read_gt_yolo(txt: Path) -> np.ndarray:
+    if not txt.exists():
+        return np.zeros((0, 5), np.float32)
+
+    out = []
+    for ln in txt.read_text(encoding="utf-8").splitlines():
+        p = ln.split()
+        if len(p) < 5:
+            continue
+
+        try:
+            cid = int(float(p[0]))
+            cx, cy, w, h = map(float, p[1:5])
+            out.append((cid, cx, cy, w, h))
+        except:
+            pass
+    return np.array(out, np.float32) if out else np.zeros((0, 5), np.float32)
+
+
+def load_image(path: Path) -> Image.Image:
+    return ImageOps.exif_transpose(Image.open(path).convert("RGB"))
+
+
+def canonical(s: str) -> str:
+    return s.strip().lower()
+
+
+# ========= Packs / Splits / Prototypes =========
+def load_pos_packs(idx_dir: Path):
+    packs = {}
+    for p in sorted(idx_dir.glob("pos_*.pt")):
+        obj = torch.load(p, map_location="cpu")
+        cname = obj.get("class", p.stem.replace("pos_", ""))
+        packs[cname] = obj
+
+    if not packs:
+        raise RuntimeError(f"No pos_*.pt found in {idx_dir}")
+
+    return packs
+
+
+def split_80_20(imgs: List[str]) -> Tuple[set, set]:
+    shuffled = list(imgs)
+    random.shuffle(shuffled)
+    n = len(shuffled)
+    n_train = int(round(n * 0.80))
+    return set(shuffled[:n_train]), set(shuffled[n_train:])
+
+
+def build_class_protos_topk(
+        packs: Dict[str, dict],
+        K: int,
+        splits: Dict[str, Tuple[set, set]],
+) -> Dict[str, np.ndarray]:
+    """
+    For each class, build a prototype by taking top-K IoU embeddings **per GT**
+    from TRAIN images only (80%). Fallbacks to mean of all train embs if meta is missing.
+    """
+    protos = {}
+    for cname, obj in packs.items():
+        embs: torch.Tensor = obj["embeddings"].float()
+        meta: List[dict] = obj.get("metadata", [])
+        if embs.numel() == 0 or not meta:
+            # fallback: mean of all embs (L2->mean->L2)
+            e = l2norm_t(embs, dim=-1).cpu().numpy().astype(np.float32)
+            if e.size == 0:
+                print(f"[proto/K={K}] {cname}: no embeddings; skipping.")
+                continue
+            p = e.mean(axis=0);
+            p /= (np.linalg.norm(p) + 1e-12)
+            protos[cname] = p.astype(np.float32)
+            print(f"[proto/K={K}] {cname}: fallback mean over ALL ({len(e)})")
+            continue
+
+        train_set, _ = splits[cname]
+        # index entries that are in TRAIN images
+        idx_train = [i for i, m in enumerate(meta) if m.get("image_path") in train_set]
+        if not idx_train:
+            # fallback: mean of all embs
+            e = l2norm_t(embs, dim=-1).cpu().numpy().astype(np.float32)
+            p = e.mean(axis=0);
+            p /= (np.linalg.norm(p) + 1e-12)
+            protos[cname] = p.astype(np.float32)
+            print(f"[proto/K={K}] {cname}: no train embs; fallback ALL ({len(e)})")
+            continue
+
+        # group by (image, gt_id) and pick top-K by IoU per group
+        per_group: Dict[Tuple[str, int], List[Tuple[int, float]]] = {}
+        for i in idx_train:
+            m = meta[i]
+            imgp = m.get("image_path", "")
+            gid = int(m.get("gt_id", -1))
+            iou = float(m.get("iou", 0.0))
+            per_group.setdefault((imgp, gid), []).append((i, iou))
+
+        selected: List[int] = []
+        for key, lst in per_group.items():
+            lst.sort(key=lambda t: t[1], reverse=True)
+            take = lst[:max(1, K)]
+            selected.extend([i for (i, _) in take])
+
+        if not selected:
+            # final fallback on TRAIN subset
+            selected = idx_train[:max(1, K)]
+
+        E = embs.index_select(0, torch.tensor(selected, dtype=torch.long))
+        e = l2norm_t(E, dim=-1).cpu().numpy().astype(np.float32)
+        p = e.mean(axis=0)
+        p /= (np.linalg.norm(p) + 1e-12)
+        protos[cname] = p.astype(np.float32)
+        print(f"[proto/K={K}] {cname}: train_imgs={len(train_set)}  groups={len(per_group)}  used_embs={len(selected)}")
+    return protos
+
+
+def split_per_class_80_20(packs: Dict[str, dict]) -> Dict[str, Tuple[set, set]]:
+    splits = {}
+    for cname, obj in packs.items():
+        meta: List[dict] = obj.get("metadata", [])
+        images = sorted({m["image_path"] for m in meta})
+        train, test = split_80_20(images)
+        splits[cname] = (train, test)
+        print(f"[split] {cname}: {len(train)}/{len(images)} train (80%)")
+    return splits
+
+
+def resolve_groups(packs, class_groups_raw):
+    def canonical(s: str) -> str:
+        return s.strip().lower()
+
+    name_map = {canonical(k): k for k in packs.keys()}
+    groups_resolved = {}
+    print("\n[debug] Available classes:", ", ".join(sorted(packs.keys())))
+    for gname, members in class_groups_raw.items():
+        ok, miss = [], []
+        for m in members:
+            cm = canonical(m)
+            if cm in name_map:
+                ok.append(name_map[cm])
+            else:
+                aliases = {"tree": "single_tree", "group-of-trees": "group_of_trees"}
+                if cm in aliases and aliases[cm] in name_map:
+                    ok.append(name_map[aliases[cm]])
+                else:
+                    miss.append(m)
+        if ok: groups_resolved[gname] = sorted(list(set(ok)))
+        print(f"[groups] {gname}: members={ok if ok else []}  missing={miss if miss else []}")
+    return groups_resolved
