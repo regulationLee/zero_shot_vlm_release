@@ -17,7 +17,7 @@ from utils.model_utils import *
 
 # ========= Config =========
 # SRC_ROOT   = Path("/home/dromii_shared/obstacle_subclass").resolve()
-SRC_ROOT   = Path("../dataset").resolve()  # dataset: class/{images,labels}
+SRC_ROOT   = Path("../dataset/sample_data").resolve()  # dataset: class/{images,labels}
 OUT_IDX    = Path("../index").resolve()                                   # where pos_<class>.pt live
 VIZ_DIR    = Path("../viz_fixed_5").resolve()                             # visualizations (now grouped by k<K>)
 METRICS_DIR= Path("../metrics_fixed_5").resolve()                         # per-class CSVs (grouped by k<K>)
@@ -147,26 +147,27 @@ def run(args, packs, K):
             gt_xyxy = boxes_cxcywh_to_xyxy_norm(gt[:, 1:5]) if gt.shape[0] else np.zeros((0, 4), np.float32)
             gts_by_image[cname][img_id] = gt_xyxy
 
-            # npz_file = img_path.with_suffix(".npz")
-            #
-            # if npz_file.exists():
-            #     data = np.load(npz_file)
-            #     boxes = data["boxes"]
-            #     embs = data["embs"]
-            # else:
-            #     boxes, embs = run_detector_with_tiling(img, do_tiles)
-            #     np.savez(npz_file, boxes=boxes, embs=embs)
+            npz_file = img_path.with_suffix(".npz")
 
-
-            tensor_file = img_path.with_suffix(".pt")
-
-            if tensor_file.exists():
-                data = torch.load(tensor_file, map_location=DEVICE)
+            if npz_file.exists():
+                print(f'{npz_file.name} embedding already exists.')
+                data = np.load(npz_file)
                 boxes = data["boxes"]
                 embs = data["embs"]
             else:
-                boxes, embs = run_detector_with_tiling_gpu(img, do_tiles, device=DEVICE)
-                torch.save({"boxes": boxes, "embs": embs}, tensor_file)
+                print(f'{npz_file.name} embedding extract.')
+                boxes, embs = run_detector_with_tiling(img, do_tiles)
+                np.savez(npz_file, boxes=boxes, embs=embs)
+
+            # tensor_file = img_path.with_suffix(".pt")
+            #
+            # if tensor_file.exists():
+            #     data = torch.load(tensor_file, map_location=DEVICE)
+            #     boxes = data["boxes"]
+            #     embs = data["embs"]
+            # else:
+            #     boxes, embs = run_detector_with_tiling_gpu(img, do_tiles, device=DEVICE)
+            #     torch.save({"boxes": boxes, "embs": embs}, tensor_file)
 
             if len(embs) == 0:
                 # still count image/gt
@@ -176,6 +177,8 @@ def run(args, packs, K):
 
                 print(f"[K={K}] [{cname}/{img_path.name}] props=0")
                 continue
+
+        return
 
             # # cosine to all prototypes
             # E = embs / (np.linalg.norm(embs, axis=1, keepdims=True) + 1e-12)
