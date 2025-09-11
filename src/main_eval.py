@@ -510,7 +510,7 @@ if __name__ == "__main__":
             #     run(args, split, k, fold_idx)
 
             # args.proto = 'topk_cluster'
-            # cluster_list = [15, 20]
+            # cluster_list = [20]
             # for cluster in cluster_list:
             #     args.num_clusters = cluster
             #     for k in Ks:
