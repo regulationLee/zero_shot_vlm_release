@@ -1,9 +1,12 @@
 import os, csv, random
 from pathlib import Path
-from typing import Dict, List, Tuple, Any, Iterable, Union
+from typing import Dict, List, Tuple, Optional, Any, Iterable, Union
 import numpy as np
+import argparse
+
 from PIL import Image, ImageOps, ImageDraw, ImageFont
 import torch
+from sklearn.cluster import KMeans
 from transformers import Owlv2Processor, Owlv2ForObjectDetection
 
 def l2norm_t(x: torch.Tensor, dim=-1, eps=1e-8):
@@ -62,7 +65,9 @@ def iou_xyxy(A, B):
 
 
 def nms_xyxy(boxes, scores, iou_thr):
-    if len(boxes) == 0: return []
+    if len(boxes) == 0:
+        return []
+
     order = scores.argsort()[::-1]
     keep = []
     while order.size > 0:
@@ -131,6 +136,7 @@ def build_class_protos_topk(
         packs: Dict[str, dict],
         K: int,
         splits: Dict[str, Tuple[set, set]],
+        args: Optional[argparse.Namespace] = None,
 ) -> Dict[str, np.ndarray]:
     """
     For each class, build a prototype by taking top-K IoU embeddings **per GT**
@@ -158,13 +164,12 @@ def build_class_protos_topk(
         if not idx_train:
             # fallback: mean of all embs
             e = l2norm_t(embs, dim=-1).cpu().numpy().astype(np.float32)
-            p = e.mean(axis=0);
+            p = e.mean(axis=0)
             p /= (np.linalg.norm(p) + 1e-12)
             protos[cname] = p.astype(np.float32)
             print(f"[proto/K={K}] {cname}: no train embs; fallback ALL ({len(e)})")
             continue
 
-        # group by (image, gt_id) and pick top-K by IoU per group
         per_group: Dict[Tuple[str, int], List[Tuple[int, float]]] = {}
         for i in idx_train:
             m = meta[i]
@@ -183,12 +188,40 @@ def build_class_protos_topk(
             # final fallback on TRAIN subset
             selected = idx_train[:max(1, K)]
 
-        E = embs.index_select(0, torch.tensor(selected, dtype=torch.long))
-        e = l2norm_t(E, dim=-1).cpu().numpy().astype(np.float32)
-        p = e.mean(axis=0)
-        p /= (np.linalg.norm(p) + 1e-12)
-        protos[cname] = p.astype(np.float32)
-        print(f"[proto/K={K}] {cname}: train_imgs={len(train_set)}  groups={len(per_group)}  used_embs={len(selected)}")
+        if args.proto == "topk_raw":
+            E = embs.index_select(0, torch.tensor(selected, dtype=torch.long))
+            e = l2norm_t(E, dim=-1).cpu().numpy().astype(np.float32)
+            protos[cname] = e
+
+        elif args.proto == "topk_cluster":
+            num_clusters = args.num_clusters
+            E = embs.index_select(0, torch.tensor(selected, dtype=torch.long))
+            E_np = E.cpu().numpy().astype(np.float32)
+
+            kmeans = KMeans(n_clusters=num_clusters, random_state=42, n_init=10)
+            kmeans.fit(E_np)
+            labels = kmeans.fit_predict(E_np)
+
+            centroids_mean = []
+            for i in range(num_clusters):
+                cluster_members = E_np[labels == i]
+                if len(cluster_members) == 0:
+                    continue
+                else:
+                    cluster_avg = cluster_members.mean(axis=0)
+                centroids_mean.append(cluster_avg)
+
+            protos[cname] = np.stack(centroids_mean, axis=0)
+
+        elif args.proto == "topk_avg":
+            E = embs.index_select(0, torch.tensor(selected, dtype=torch.long))
+            e = l2norm_t(E, dim=-1).cpu().numpy().astype(np.float32)
+            p = e.mean(axis=0)
+            p /= (np.linalg.norm(p) + 1e-12)
+            protos[cname] = p.astype(np.float32)
+
+        print(
+            f"[proto/K={K}] {cname}: train_imgs={len(train_set)}  groups={len(per_group)}  used_embs={len(selected)}")
     return protos
 
 
