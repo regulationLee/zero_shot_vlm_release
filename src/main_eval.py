@@ -19,8 +19,8 @@ from utils.model_utils import *
 
 # ========= Config =========
 OUT_IDX    = Path("../index").resolve()                                   # where pos_<class>.pt live
-VIZ_DIR    = Path("../viz_fixed_5").resolve()                             # visualizations (now grouped by k<K>)
-METRICS_DIR= Path("../metrics_fixed_5").resolve()                         # per-class CSVs (grouped by k<K>)
+VIZ_DIR    = Path("../results/viz_fixed_5").resolve()                             # visualizations (now grouped by k<K>)
+METRICS_DIR= Path("../results/metrics_fixed_5").resolve()                         # per-class CSVs (grouped by k<K>)
 MODEL_NAME = "google/owlv2-large-patch14-ensemble"
 # DEVICE     = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -489,7 +489,7 @@ if __name__ == "__main__":
     torch.manual_seed(args.seed)
 
     # Prototype setting: take top-K IoU embeddings **per GT** from the TRAIN (80%) images
-    PROTO_TOP_PER_GT: Union[int, List[int]] = [5]  # [1, 2, 3, 4, 5]
+    PROTO_TOP_PER_GT: Union[int, List[int]] = [2]  # [1, 2, 3, 4, 5]
     Ks: Iterable[int] = PROTO_TOP_PER_GT if isinstance(PROTO_TOP_PER_GT, (list, tuple)) else [int(PROTO_TOP_PER_GT)]
 
     print(f"Load Class Embedding Vectors\n")
