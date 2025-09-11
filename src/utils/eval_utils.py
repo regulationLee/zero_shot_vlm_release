@@ -204,7 +204,9 @@ def draw_box_with_text(draw, box, text, color):
     # 박스 그리기
     draw.rectangle([x1, y1, x2, y2], outline=color, width=3)
     # 텍스트 배경
-    text_size = font.getsize(text)
+    # text_size = font.getsize(text)
+    bbox = font.getbbox(text)  # (left, top, right, bottom)
+    text_size = (bbox[2] - bbox[0], bbox[3] - bbox[1])
     draw.rectangle([x1, max(0, y1 - text_size[1]), x1 + text_size[0], y1], fill=color)
     # 텍스트 하얀색
     draw.text((x1, max(0, y1 - text_size[1])), text, fill=(255,255,255), font=font)
