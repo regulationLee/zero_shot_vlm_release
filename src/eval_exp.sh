@@ -1,6 +1,6 @@
 #!/bin/bash
 
-python get_val_feat.py
+python get_val_feat.py -did 0
 
 wait
 

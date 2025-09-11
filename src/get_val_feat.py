@@ -102,6 +102,7 @@ def run(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument('-seed', "--seed", type=int, default=42)
+    parser.add_argument('-did', "--device_id", type=str, default="0")
     parser.add_argument('-t', "--tau", type=float, default=0.95)
     parser.add_argument('-nt', "--nms_iou", type=float, default=0.10)
     parser.add_argument('-p', "--proto", type=str, default='topk_avg', help="['topk_avg', 'topk_raw', 'topk_cluster']")
@@ -112,5 +113,7 @@ if __name__ == "__main__":
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
+
+    os.environ["CUDA_VISIBLE_DEVICES"] = args.device_id
 
     run(args)
