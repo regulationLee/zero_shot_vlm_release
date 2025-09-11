@@ -54,7 +54,7 @@ CLASS_GROUPS_ID: Dict[str, int] = {
     "field": 4,
 }
 
-def run(args, packs, K):
+def run(args, splits, K, fold_idx):
     if args.eval_sample:
         SRC_ROOT = Path("../dataset/sample_data").resolve()  # dataset: class/{images,labels}
     else:
@@ -68,9 +68,6 @@ def run(args, packs, K):
     base_viz = VIZ_DIR / f"k{K}"
     base_metrics = METRICS_DIR / f"k{K}"
     ensure_dirs(base_viz, base_metrics)
-
-    # Build per-class splits (80/20) once
-    splits = split_per_class_80_20(packs)
 
     # Build per-class prototypes from TRAIN(80%) using top-K per-GT
     # class_protos: average prototype per class among top-K per GT
@@ -131,7 +128,7 @@ def run(args, packs, K):
         group_name = next(group for group, members in CLASS_GROUPS_RAW.items() if cname in members)
         group_id = CLASS_GROUPS_ID[group_name]
 
-        print(f"\n[K={K}] [eval] class={cname}")
+        print(f"\n[K={K}] [Fold={fold_idx}] [eval] class={cname}")
         class_id = name_to_idx[cname]
         allowed_strict = [class_id]
         allowed_relaxed = class_to_relaxed_members.get(class_id, [class_id])
@@ -180,7 +177,7 @@ def run(args, packs, K):
             npz_file = img_path.with_suffix(".npz")
 
             if npz_file.exists():
-                print(f'{npz_file.name} embedding already exists.')
+                # print(f'{npz_file.name} embedding already exists.')
                 data = np.load(npz_file)
                 boxes = data["boxes"]
                 embs = data["embs"]
@@ -328,40 +325,41 @@ def run(args, packs, K):
             # img_s.save(base_viz / "STRICT" / cname / f"{img_path.stem}__tau{TAU_VIZ:.2f}_nms{NMS_IOU_VIS:.2f}.jpg")
 
             # # ---------- VISUALIZE_modified by Gyue (STRICT) ----------
-            keep_v = np.where(s_strict >= TAU_VIZ)[0]
-            vb, vs = (boxes[keep_v], s_strict[keep_v]) if keep_v.size > 0 else (
-                np.zeros((0, 4), np.float32), np.zeros((0,), np.float32)
-            )
-            if len(vb) > 0:
-                kept = nms_xyxy(vb, vs, NMS_IOU_VIS)
-                vb, vs = vb[kept], vs[kept]
-                if TOP_K_VIS and len(vs) > TOP_K_VIS:
-                    topk = vs.argsort()[::-1][:TOP_K_VIS]
-                    vb, vs = vb[topk], vs[topk]
+            if args.visualization:
+                keep_v = np.where(s_strict >= TAU_VIZ)[0]
+                vb, vs = (boxes[keep_v], s_strict[keep_v]) if keep_v.size > 0 else (
+                    np.zeros((0, 4), np.float32), np.zeros((0,), np.float32)
+                )
+                if len(vb) > 0:
+                    kept = nms_xyxy(vb, vs, NMS_IOU_VIS)
+                    vb, vs = vb[kept], vs[kept]
+                    if TOP_K_VIS and len(vs) > TOP_K_VIS:
+                        topk = vs.argsort()[::-1][:TOP_K_VIS]
+                        vb, vs = vb[topk], vs[topk]
 
-            img_s, scale, pad_x, pad_y = resize_with_padding(img, (768, 768))
+                img_s, scale, pad_x, pad_y = resize_with_padding(img, (768, 768))
 
-            gt_scaled = scale_boxes_to_padded_image(gt_xyxy, img.size, scale, pad_x, pad_y)
-            vb_scaled = scale_boxes_to_padded_image(vb, img.size, scale, pad_x, pad_y)
+                gt_scaled = scale_boxes_to_padded_image(gt_xyxy, img.size, scale, pad_x, pad_y)
+                vb_scaled = scale_boxes_to_padded_image(vb, img.size, scale, pad_x, pad_y)
 
-            draw = ImageDraw.Draw(img_s)
-            W, H = img_s.size
+                draw = ImageDraw.Draw(img_s)
+                W, H = img_s.size
 
-            for g in gt_scaled:
-                draw_box_with_text(draw, g, "GT", (0, 255, 0))
+                for g in gt_scaled:
+                    draw_box_with_text(draw, g, "GT", (0, 255, 0))
 
-            if len(vb_scaled) == 0:
-                img_s = draw_top1_fallback_scale(img_s, boxes, s_strict, TAU_VIZ, font, color=(255, 0, 0))
-            else:
-                for b, s in zip(vb_scaled, vs):
-                    draw_box_with_text(draw, b, f"{cname}:{s:.2f}", (0, 0, 255))
+                if len(vb_scaled) == 0:
+                    img_s = draw_top1_fallback_scale(img_s, boxes, s_strict, TAU_VIZ, font, color=(255, 0, 0))
+                else:
+                    for b, s in zip(vb_scaled, vs):
+                        draw_box_with_text(draw, b, f"{cname}:{s:.2f}", (0, 0, 255))
 
-            (base_viz / "STRICT" / cname).mkdir(parents=True, exist_ok=True)
-            if args.proto == 'topk_cluster':
-                img_s.save(
-                    base_viz / "STRICT" / cname / f"{img_path.stem}_{args.proto}_cluster_{args.num_clusters}_tau{TAU_VIZ:.2f}_nms{NMS_IOU_VIS:.2f}.jpg")
-            else:
-                img_s.save(base_viz / "STRICT" / cname / f"{img_path.stem}_{args.proto}_tau{TAU_VIZ:.2f}_nms{NMS_IOU_VIS:.2f}.jpg")
+                (base_viz / "STRICT" / cname).mkdir(parents=True, exist_ok=True)
+                if args.proto == 'topk_cluster':
+                    img_s.save(
+                        base_viz / "STRICT" / cname / f"{img_path.stem}_{args.proto}_cluster_{args.num_clusters}_tau{TAU_VIZ:.2f}_nms{NMS_IOU_VIS:.2f}.jpg")
+                else:
+                    img_s.save(base_viz / "STRICT" / cname / f"{img_path.stem}_{args.proto}_tau{TAU_VIZ:.2f}_nms{NMS_IOU_VIS:.2f}.jpg")
 
     #         # ---------- VISUALIZE (RELAXED) ----------
     #         gkeep_v = np.where(s_relaxed >= TAU_VIZ)[0]
@@ -424,7 +422,7 @@ def run(args, packs, K):
         if not outp.exists():
             with outp.open("w", newline="") as f:
                 w = csv.writer(f)
-                w.writerow(["Class", "tau", "coverage@0.5", "fppi", "precision", "recall",
+                w.writerow(["Class", "fold_idx", "tau", "coverage@0.5", "fppi", "precision", "recall",
                             "f1@0.5", "ap50", "tp", "fp", "fn", "total_gt", "images",
                             "nms_iou", "K_per_GT"])
 
@@ -435,14 +433,14 @@ def run(args, packs, K):
 
             with outp.open("a", newline="") as f:
                 w = csv.writer(f)
-                w.writerow([f"{cname}", f"{TAU:.2f}", f"{cov:.6f}", f"{fppi:.6f}", f"{prec:.6f}", f"{rec:.6f}", f"{f1:.6f}",
+                w.writerow([f"{cname}", f"{fold_idx}", f"{TAU:.2f}", f"{cov:.6f}", f"{fppi:.6f}", f"{prec:.6f}", f"{rec:.6f}", f"{f1:.6f}",
                             f"{ap50_value:.6f}", row["TP"], row["FP"], row["FN"], row["total_gt"], row["images"],
                             f"{NMS_IOU:.2f}", K])
 
         if args.proto == 'topk_cluster':
-            print(f"Per-class ap results for K_{K}_{args.proto}_C_{args.num_clusters} [saved] {kind} metrics -> {outp}")
+            print(f"Per-class ap results for K_{K}_{args.proto}_C_{args.num_clusters}_fold_{fold_idx} [saved] {kind} metrics -> {outp}")
         else:
-            print(f"Per-class ap results for K_{K}_{args.proto} [saved] {kind} metrics -> {outp}")
+            print(f"Per-class ap results for K_{K}_{args.proto}_fold_{fold_idx} [saved] {kind} metrics -> {outp}")
 
     write_csv_tot("STRICT", strict_rows, tot_ap_result)
     #     write_csv("RELAXED", relaxed_rows[cname], ap50_relaxed)
@@ -479,27 +477,64 @@ if __name__ == "__main__":
     parser.add_argument('-p', "--proto", type=str, default='topk_avg', help="['topk_avg', 'topk_raw', 'topk_cluster']")
     parser.add_argument('-nc', "--num_clusters", type=int, default=4)
     parser.add_argument('-sample', "--eval_sample", action='store_true')
+    parser.add_argument('-fcv', "--fold_cv", action='store_true')
+    parser.add_argument('-vis', "--visualization", action='store_true')
     args = parser.parse_args()
+
+    # args.eval_sample = True
+    # args.fold_cv = True
 
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
 
-    packs = load_pos_packs(OUT_IDX)
-
     # Prototype setting: take top-K IoU embeddings **per GT** from the TRAIN (80%) images
-    PROTO_TOP_PER_GT: Union[int, List[int]] = [5] #[1, 2, 3, 4, 5]
+    PROTO_TOP_PER_GT: Union[int, List[int]] = [5]  # [1, 2, 3, 4, 5]
     Ks: Iterable[int] = PROTO_TOP_PER_GT if isinstance(PROTO_TOP_PER_GT, (list, tuple)) else [int(PROTO_TOP_PER_GT)]
 
-    args.eval_sample = True
+    print(f"Load Class Embedding Vectors")
+    packs = load_pos_packs(OUT_IDX)
 
-    # args.proto = "topk_raw"
-    # for k in Ks:
-    #     run(args, packs, k)
+    # Build per-class splits (80/20) once
+    if args.fold_cv:
+        print(f"Data split for 5-fold cross validation")
+        splits = create_5fold_splits(packs)
+        for fold_idx, split in splits.items():
+            print(f"Evaluation for fold: {fold_idx}")
+            for k in Ks:
+                run(args, split, k, fold_idx)
 
-    args.proto = 'topk_cluster'
-    cluster_list = [15, 20]
-    for cluster in cluster_list:
-        args.num_clusters = cluster
+            ######################################
+            # args.proto = "topk_raw"
+            # for k in Ks:
+            #     run(args, split, k, fold_idx)
+
+            # args.proto = 'topk_cluster'
+            # cluster_list = [15, 20]
+            # for cluster in cluster_list:
+            #     args.num_clusters = cluster
+            #     for k in Ks:
+            #         run(args, split, k, fold_idx)
+    else:
+        print(f"Data split for simple evaluation")
+        splits = split_per_class_80_20(packs)
         for k in Ks:
-            run(args, packs, k)
+            run(args, splits, k, fold_idx=5)
+
+        ######################################
+        # args.proto = "topk_raw"
+        # for k in Ks:
+        #     run(args, splits, k, fold_idx=5)
+
+        # args.proto = 'topk_cluster'
+        # cluster_list = [15, 20]
+        # for cluster in cluster_list:
+        #     args.num_clusters = cluster
+        #     for k in Ks:
+        #         run(args, splits, k, fold_idx=5)
+
+
+
+
+
+

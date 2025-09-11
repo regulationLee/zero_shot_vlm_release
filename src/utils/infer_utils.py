@@ -236,6 +236,32 @@ def split_per_class_80_20(packs: Dict[str, dict]) -> Dict[str, Tuple[set, set]]:
     return splits
 
 
+def create_5fold_splits(packs: Dict[str, dict], seed: int = 42) -> Dict[int, Dict[str, Tuple[set, set]]]:
+    class_imgs = {}
+    for cname, obj in packs.items():
+        meta: List[dict] = obj.get("metadata", [])
+        images = sorted({m["image_path"] for m in meta})
+        class_imgs[cname] = images
+
+    splits = {i: {} for i in range(5)}
+
+    for cname, images in class_imgs.items():
+        n = len(images)
+        fold_size = n // 5
+        shuffled = list(images)
+        random.Random(seed).shuffle(shuffled)
+
+        for i in range(5):
+            val_start = i * fold_size
+            val_end = n if i == 4 else (i + 1) * fold_size
+            val = set(shuffled[val_start:val_end])
+            train = set(shuffled[:val_start] + shuffled[val_end:])
+            splits[i][cname] = (train, val)
+            print(f"[split] fold {i}, {cname}: {len(train)}/{n} train, {len(val)}/{n} val")
+
+    return splits
+
+
 def resolve_groups(packs, class_groups_raw):
     def canonical(s: str) -> str:
         return s.strip().lower()
@@ -256,5 +282,5 @@ def resolve_groups(packs, class_groups_raw):
                 else:
                     miss.append(m)
         if ok: groups_resolved[gname] = sorted(list(set(ok)))
-        print(f"[groups] {gname}: members={ok if ok else []}  missing={miss if miss else []}")
+        # print(f"[groups] {gname}: members={ok if ok else []}  missing={miss if miss else []}")
     return groups_resolved
