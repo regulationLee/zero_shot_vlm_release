@@ -492,12 +492,12 @@ if __name__ == "__main__":
     PROTO_TOP_PER_GT: Union[int, List[int]] = [5]  # [1, 2, 3, 4, 5]
     Ks: Iterable[int] = PROTO_TOP_PER_GT if isinstance(PROTO_TOP_PER_GT, (list, tuple)) else [int(PROTO_TOP_PER_GT)]
 
-    print(f"Load Class Embedding Vectors")
+    print(f"Load Class Embedding Vectors\n")
     packs = load_pos_packs(OUT_IDX)
 
     # Build per-class splits (80/20) once
     if args.fold_cv:
-        print(f"Data split for 5-fold cross validation")
+        print(f"Data split for 5-fold cross validation\n")
         splits = create_5fold_splits(packs)
         for fold_idx, split in splits.items():
             print(f"Evaluation for fold: {fold_idx}")
@@ -516,7 +516,7 @@ if __name__ == "__main__":
             #     for k in Ks:
             #         run(args, split, k, fold_idx)
     else:
-        print(f"Data split for simple evaluation")
+        print(f"Data split for simple evaluation\n")
         splits = split_per_class_80_20(packs)
         for k in Ks:
             run(args, splits, k, fold_idx=5)
