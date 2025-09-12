@@ -198,6 +198,9 @@ def build_class_protos_topk(
             E = embs.index_select(0, torch.tensor(selected, dtype=torch.long))
             E_np = E.cpu().numpy().astype(np.float32)
 
+            if len(E_np) <= num_clusters:
+                num_clusters = len(E_np)
+
             kmeans = KMeans(n_clusters=num_clusters, random_state=42, n_init=10)
             kmeans.fit(E_np)
             labels = kmeans.fit_predict(E_np)

@@ -482,7 +482,7 @@ if __name__ == "__main__":
     parser.add_argument('-vis', "--visualization", action='store_true')
     args = parser.parse_args()
 
-    # args.eval_sample = True
+    args.eval_sample = True
     # args.fold_cv = True
 
     random.seed(args.seed)
@@ -521,20 +521,20 @@ if __name__ == "__main__":
     else:
         print(f"Data split for simple evaluation\n")
         splits = split_per_class_80_20(packs)
-        for k in Ks:
-            run(args, splits, k, fold_idx=5)
+        # for k in Ks:
+        #     run(args, splits, k, fold_idx=5)
 
         ######################################
         # args.proto = "topk_raw"
         # for k in Ks:
         #     run(args, splits, k, fold_idx=5)
 
-        # args.proto = 'topk_cluster'
-        # cluster_list = [15, 20]
-        # for cluster in cluster_list:
-        #     args.num_clusters = cluster
-        #     for k in Ks:
-        #         run(args, splits, k, fold_idx=5)
+        args.proto = 'topk_cluster'
+        cluster_list = [15, 20]
+        for cluster in cluster_list:
+            args.num_clusters = cluster
+            for k in Ks:
+                run(args, splits, k, fold_idx=5)
 
 
 
