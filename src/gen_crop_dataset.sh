@@ -1,5 +1,7 @@
 #!/bin/bash
 
+export HF_HUB_OFFLINE=1
+
 nohup python generate_crop_dataset.py 0 Headstone_without_Mound > crop_data_Headstone_without_Mound.log 2>&1 &
 nohup python generate_crop_dataset.py 0 Mound_with_Headstone > crop_data_Mound_with_Headstone.log 2>&1 &
 nohup python generate_crop_dataset.py 0 factory > crop_data_factory.log 2>&1 &

@@ -109,8 +109,8 @@ def load_image(path: Path) -> Image.Image:
 def infer_boxes_and_embs(img: Image.Image) -> Tuple[np.ndarray, np.ndarray]:
     DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    proc = Owlv2Processor.from_pretrained(MODEL_NAME, local_files_only=True)
-    model = Owlv2ForObjectDetection.from_pretrained(MODEL_NAME, local_files_only=True).to(DEVICE).eval()
+    proc = Owlv2Processor.from_pretrained(MODEL_NAME)
+    model = Owlv2ForObjectDetection.from_pretrained(MODEL_NAME).to(DEVICE).eval()
     """
     Returns:
       boxes [N,4] xyxy norm
