@@ -27,7 +27,7 @@ from transformers import Owlv2Processor, Owlv2ForObjectDetection
 SRC_ROOT = Path("/home/dromii_shared/obstacle_subclass").resolve()  # dataset: class/{images,labels}
 PILES_DIR = Path("crop_dataset").resolve()  # output piles: right.pt, hard_wrong.pt, wrong.pt
 MODEL_NAME = "google/owlv2-large-patch14-ensemble"
-DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
 
 # Mining thresholds
 IOU_TRUE = 0.50  # TRUE (positives) threshold
@@ -104,12 +104,13 @@ def load_image(path: Path) -> Image.Image:
 
 
 # ========= OWLv2 =========
-proc = Owlv2Processor.from_pretrained(MODEL_NAME)
-model = Owlv2ForObjectDetection.from_pretrained(MODEL_NAME).to(DEVICE).eval()
-
 
 @torch.no_grad()
 def infer_boxes_and_embs(img: Image.Image) -> Tuple[np.ndarray, np.ndarray]:
+    DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    proc = Owlv2Processor.from_pretrained(MODEL_NAME)
+    model = Owlv2ForObjectDetection.from_pretrained(MODEL_NAME).to(DEVICE).eval()
     """
     Returns:
       boxes [N,4] xyxy norm
