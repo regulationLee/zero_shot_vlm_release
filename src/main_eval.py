@@ -489,7 +489,7 @@ if __name__ == "__main__":
     torch.manual_seed(args.seed)
 
     # Prototype setting: take top-K IoU embeddings **per GT** from the TRAIN (80%) images
-    PROTO_TOP_PER_GT: Union[int, List[int]] = [2]  # [1, 2, 3, 4, 5]
+    PROTO_TOP_PER_GT: Union[int, List[int]] = [1, 2, 3, 4, 5]
     Ks: Iterable[int] = PROTO_TOP_PER_GT if isinstance(PROTO_TOP_PER_GT, (list, tuple)) else [int(PROTO_TOP_PER_GT)]
 
     print(f"Load Class Embedding Vectors\n")
