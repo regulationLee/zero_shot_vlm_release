@@ -14,5 +14,6 @@ do
   nohup python main_eval.py -p topk_raw -t ${TAU} -fcv > raw.log 2>&1 &
   nohup python main_eval.py -p topk_cluster -t ${TAU} -nc 5 -fcv > cluster5.log 2>&1 &
   nohup python main_eval.py -p topk_cluster -t ${TAU} -nc 15 -fcv > cluster15.log 2>&1 &
+  nohup python main_eval.py -p topk_cluster -t ${TAU} -nc 30 -fcv > cluster15.log 2>&1 &
 done
 
