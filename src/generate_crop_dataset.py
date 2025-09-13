@@ -346,11 +346,11 @@ if __name__ == "__main__":
     if class_label is not None:
         print("Class:", class_label)
 
-        piles = mine_class(class_label)
-        base = PILES_DIR / class_label
-        finalize_and_save_pile(piles["right"], base / "right.pt", class_label)
-        finalize_and_save_pile(piles["hard_wrong"], base / "hard_wrong.pt", class_label)
-        finalize_and_save_pile(piles["wrong"], base / "wrong.pt", class_label)
+        # piles = mine_class(class_label)
+        # base = PILES_DIR / class_label
+        # finalize_and_save_pile(piles["right"], base / "right.pt", class_label)
+        # finalize_and_save_pile(piles["hard_wrong"], base / "hard_wrong.pt", class_label)
+        # finalize_and_save_pile(piles["wrong"], base / "wrong.pt", class_label)
 
         print(f"\nDone. {class_label} crop dataset saved under 'crop_dataset/{class_label}/right,hard_wrong,wrong.pt'.")
     else:

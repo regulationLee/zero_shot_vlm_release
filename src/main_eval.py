@@ -71,7 +71,7 @@ def run(args, splits, K, fold_idx):
 
     # Build per-class prototypes from TRAIN(80%) using top-K per-GT
     # class_protos: average prototype per class among top-K per GT
-    class_protos = build_class_protos_topk(packs, K=K, splits=splits, args=args)
+    group_protos, class_protos = build_class_protos_topk(packs, K=K, splits=splits, group_name=CLASS_GROUPS_RAW, args=args)
     class_names = sorted(class_protos.keys())
     if not class_names:
         print(f"[K={K}] No classes with prototypes found.")
@@ -85,20 +85,21 @@ def run(args, splits, K, fold_idx):
 
     # Build groups (RELAXED) as indices over class_names
     groups_resolved = resolve_groups(packs, CLASS_GROUPS_RAW)
-    group_to_member_ix = {
-        g: [name_to_idx[c] for c in members if c in name_to_idx]
-        for g, members in groups_resolved.items()
-    }
-
-    # class -> union of group members it belongs to
-    class_to_relaxed_members: Dict[int, List[int]] = defaultdict(list)
-
-    for _, member_ix in group_to_member_ix.items():
-        for ix in member_ix:
-            class_to_relaxed_members[ix].extend(member_ix)
-
-    for k_, v in class_to_relaxed_members.items():
-        class_to_relaxed_members[k_] = sorted(list(set(v)))
+    groups_name = list(groups_resolved.keys())
+    # group_to_member_ix = {
+    #     g: [name_to_idx[c] for c in members if c in name_to_idx]
+    #     for g, members in groups_resolved.items()
+    # }
+    #
+    # # class -> union of group members it belongs to
+    # class_to_relaxed_members: Dict[int, List[int]] = defaultdict(list)
+    #
+    # for _, member_ix in group_to_member_ix.items():
+    #     for ix in member_ix:
+    #         class_to_relaxed_members[ix].extend(member_ix)
+    #
+    # for k_, v in class_to_relaxed_members.items():
+    #     class_to_relaxed_members[k_] = sorted(list(set(v)))
 
     # Colors
     color_palette = [
@@ -115,15 +116,18 @@ def run(args, splits, K, fold_idx):
 
     # Per-class accumulators (single row per class per mode)
     strict_rows: Dict[str, Dict[str, int]] = {c: init_res_row() for c in class_names}
+    group_rows: Dict[str, Dict[str, int]] = {c: init_res_row() for c in groups_name}
     relaxed_rows: Dict[str, Dict[str, int]] = {c: init_res_row() for c in class_names}
 
     # NEW: AP accumulators (preds + gts per class)
     ap_pred_strict: Dict[str, List[Tuple[str, float, np.ndarray]]] = {c: [] for c in class_names}
-    ap_pred_relaxed: Dict[str, List[Tuple[str, float, np.ndarray]]] = {c: [] for c in class_names}
+    ap_pred_group: Dict[str, List[Tuple[str, float, np.ndarray]]] = {c: [] for c in groups_name}
     gts_by_image: Dict[str, Dict[str, np.ndarray]] = {c: {} for c in class_names}
+    group_gts_by_image: Dict[str, Dict[str, np.ndarray]] = {c: {} for c in groups_name}
 
     # inference main loop
     tot_ap_result = {}
+    g_tot_ap_result = {}
     for cname in class_names:
         group_name = next(group for group, members in CLASS_GROUPS_RAW.items() if cname in members)
         group_id = CLASS_GROUPS_ID[group_name]
@@ -131,7 +135,6 @@ def run(args, splits, K, fold_idx):
         print(f"\n[K={K}] [Fold={fold_idx}] [eval] class={cname}")
         class_id = name_to_idx[cname]
         allowed_strict = [class_id]
-        allowed_relaxed = class_to_relaxed_members.get(class_id, [class_id])
 
         obj = packs[cname]
         train_imgs, test_imgs = splits[cname]
@@ -173,6 +176,7 @@ def run(args, splits, K, fold_idx):
             gt_xyxy = boxes_cxcywh_to_xyxy_norm(gt[:, 1:5]) if gt.shape[0] else np.zeros((0, 4), np.float32)
 
             gts_by_image[cname][img_id] = gt_xyxy
+            group_gts_by_image[group_name][img_id] = gt_xyxy
 
             npz_file = img_path.with_suffix(".npz")
 
@@ -244,6 +248,17 @@ def run(args, splits, K, fold_idx):
             R["images"] += 1
             R["fp_count"] += fp
 
+            G = group_rows[group_name]
+            G["TP"] += tp
+            G["FP"] += fp
+            G["FN"] += fn
+            G["covered"] += cov
+            G["total_gt"] += len(gt_xyxy)
+            G["images"] += 1
+            G["fp_count"] += fp
+
+
+
             # For AP: use ALL predictions after NMS (no τ filter, no TOP_K)
             if len(boxes) > 0:
                 kept_all = nms_xyxy(boxes, s_strict, NMS_IOU) if len(boxes) > 0 else []
@@ -252,45 +267,7 @@ def run(args, splits, K, fold_idx):
                     s_all = s_strict[kept_all]
                     for b_, s_ in zip(b_all, s_all):
                         ap_pred_strict[cname].append((img_id, float(s_), b_.astype(np.float32)))
-            #
-            # # -- RELAXED --
-            # s_relaxed, _ = mask_scores(S, allowed_relaxed)
-            #
-            # gkeep = np.where(s_relaxed >= TAU)[0]
-            # gb, gs = (
-            #     boxes[gkeep], s_relaxed[gkeep]) \
-            #     if gkeep.size > 0 else (np.zeros((0, 4), np.float32), np.zeros((0,), np.float32))
-            #
-            # if len(gb) > 0:
-            #     kept = nms_xyxy(gb, gs, NMS_IOU)
-            #     gb, gs = gb[kept], gs[kept]
-            #     if TOP_K and len(gs) > TOP_K:
-            #         gtop = gs.argsort()[::-1][:TOP_K]
-            #         gb, gs = gb[gtop], gs[gtop]
-            #
-            # tp, fp, fn, cov = match_and_score(gb, gs, gt_xyxy, IOU_MATCH)
-            # R = relaxed_rows[cname]
-            # R["TP"] += tp
-            # R["FP"] += fp
-            # R["FN"] += fn
-            # R["covered"] += cov
-            # R["total_gt"] += len(gt_xyxy)
-            # R["images"] += 1
-            # R["fp_count"] += fp
-            #
-            # # AP relaxed: ALL preds after NMS (no τ, no TOP_K)
-            # if len(boxes) > 0:
-            #     kept_all = nms_xyxy(boxes, s_relaxed, NMS_IOU) if len(boxes) > 0 else []
-            #     if kept_all:
-            #         b_all = boxes[kept_all]
-            #         s_all = s_relaxed[kept_all]
-            #         for b_, s_ in zip(b_all, s_all):
-            #             ap_pred_relaxed[cname].append((img_id, float(s_), b_.astype(np.float32)))
-            #
-            # # ---- sanity print ----
-            # print(f"[K={K}] [{cname}/{img_path.name}] props={len(embs)} "
-            #       f"max_strict={s_strict.max():.3f}  >={TAU:.2f}(strict)={(s_strict >= TAU).sum()}  "
-            #       f"max_relaxed={s_relaxed.max():.3f} >={TAU:.2f}(relaxed)={(s_relaxed >= TAU).sum()}")
+                        ap_pred_group[group_name].append((img_id, float(s_), b_.astype(np.float32)))
 
             # # ---------- VISUALIZE (STRICT) ----------
             # keep_v = np.where(s_strict >= TAU_VIZ)[0]
@@ -361,64 +338,29 @@ def run(args, splits, K, fold_idx):
                 else:
                     img_s.save(base_viz / "STRICT" / cname / f"{img_path.stem}_{args.proto}_tau{TAU_VIZ:.2f}_nms{NMS_IOU_VIS:.2f}.jpg")
 
-    #         # ---------- VISUALIZE (RELAXED) ----------
-    #         gkeep_v = np.where(s_relaxed >= TAU_VIZ)[0]
-    #         gbv, gsv = (boxes[gkeep_v], s_relaxed[gkeep_v]) if gkeep_v.size > 0 else (
-    #         np.zeros((0, 4), np.float32), np.zeros((0,), np.float32))
-    #         if len(gbv) > 0:
-    #             kept = nms_xyxy(gbv, gsv, NMS_IOU_VIS)
-    #             gbv, gsv = gbv[kept], gsv[kept]
-    #             if TOP_K_VIS and len(gsv) > TOP_K_VIS:
-    #                 gtop = gsv.argsort()[::-1][:TOP_K_VIS]
-    #                 gbv, gsv = gbv[gtop], gsv[gtop]
-    #
-    #         img_r = img.copy()
-    #         draw = ImageDraw.Draw(img_r)
-    #         for g in gt_xyxy:
-    #             x1, y1, x2, y2 = (g * np.array([W, H, W, H], np.float32)).tolist()
-    #             draw.rectangle([x1, y1, x2, y2], outline=(0, 255, 0), width=3)
-    #             draw.text((x1, max(0, y1 - 16)), "GT", fill=(0, 255, 0), font=font)
-    #
-    #         if len(gbv) == 0:
-    #             img_r = draw_top1_fallback(img_r, boxes, s_relaxed, TAU_VIZ, font, color=(135, 0, 200))
-    #         else:
-    #             for b, s in zip(gbv, gsv):
-    #                 x1, y1, x2, y2 = (b * np.array([W, H, W, H], np.float32)).tolist()
-    #                 draw.rectangle([x1, y1, x2, y2], outline=(0, 191, 255), width=3)
-    #                 draw.text((x1, max(0, y1 - 16)), f"relaxed:{s:.2f}", fill=(0, 191, 255), font=font)
-    #
-    #         (base_viz / "RELAXED" / cname).mkdir(parents=True, exist_ok=True)
-    #         img_r.save(base_viz / "RELAXED" / cname / f"{img_path.stem}__tau{TAU_VIZ:.2f}_nms{NMS_IOU_VIS:.2f}.jpg")
-    #
-        # ----- Compute AP@0.5 per class (STRICT/RELAXED) -----
-        ap50_strict = compute_ap50(ap_pred_strict[cname], gts_by_image[cname], IOU_MATCH)
-        tot_ap_result[cname] = ap50_strict
-    #     ap50_relaxed = compute_ap50(ap_pred_relaxed[cname], gts_by_image[cname], IOU_MATCH)
-    #
-        # # ----- Write per-class CSVs (one row at τ + ap50) -----
-        # def write_csv(kind: str, row: Dict[str, int], ap50_value: float):
-        #     outp = (base_metrics / kind / f"{cname}.csv")
-        #     outp.parent.mkdir(parents=True, exist_ok=True)
-        #     cov, fppi, prec, rec, f1 = metrics_from_row(row)
-        #     with outp.open("w", newline="") as f:
-        #         w = csv.writer(f)
-        #         w.writerow(["tau", "coverage@0.5", "fppi", "precision", "recall", "f1@0.5", "ap50", "tp", "fp", "fn",
-        #                     "total_gt", "images", "nms_iou", "K_per_GT"])
-        #         w.writerow([f"{TAU:.2f}", f"{cov:.6f}", f"{fppi:.6f}", f"{prec:.6f}", f"{rec:.6f}", f"{f1:.6f}",
-        #                     f"{ap50_value:.6f}", row["TP"], row["FP"], row["FN"], row["total_gt"], row["images"],
-        #                     f"{NMS_IOU:.2f}", K])
-        #     print(f"[K={K}] [saved] {kind} metrics -> {outp}")
-        #
-        # write_csv("STRICT", strict_rows[cname], ap50_strict)
 
-    def write_csv_tot(kind, row_dict, ap50_dict):
+    # ----- Compute AP@0.5 per class (STRICT/RELAXED) -----
+    for g_name_tmp, ap_pred_group_tmp in ap_pred_group.items():
+        g_tot_ap_result[g_name_tmp] = compute_ap50(ap_pred_group_tmp, group_gts_by_image[g_name_tmp], IOU_MATCH)
+
+    for c_name_tmp, ap_pred_strict_tmp in ap_pred_strict.items():
+        tot_ap_result[c_name_tmp] = compute_ap50(ap_pred_strict_tmp, gts_by_image[c_name_tmp], IOU_MATCH)
+
+    # ap50_strict = compute_ap50(ap_pred_strict[cname], gts_by_image[cname], IOU_MATCH)
+    # tot_ap_result[cname] = ap50_strict
+
+    def write_csv_tot(kind, row_dict, ap50_dict,  g_row_dict, g_ap50_dict):
         if args.proto == 'topk_cluster':
             outp = (base_metrics / kind / f"K_{K}_{args.proto}_C_{args.num_clusters}_ap50_total.csv")
+            outpg = (base_metrics / kind / f"K_{K}_{args.proto}_C_{args.num_clusters}_ap50_total_group.csv")
         else:
             outp = (base_metrics / kind / f"K_{K}_{args.proto}_ap50_total.csv")
+            outpg = (base_metrics / kind / f"K_{K}_{args.proto}_ap50_total_group.csv")
 
         outp.parent.mkdir(parents=True, exist_ok=True)
+        outpg.parent.mkdir(parents=True, exist_ok=True)
 
+        # per-class
         if not outp.exists():
             with outp.open("w", newline="") as f:
                 w = csv.writer(f)
@@ -437,13 +379,35 @@ def run(args, splits, K, fold_idx):
                             f"{ap50_value:.6f}", row["TP"], row["FP"], row["FN"], row["total_gt"], row["images"],
                             f"{NMS_IOU:.2f}", K])
 
+
+
+        # per-group
+        if not outpg.exists():
+            with outpg.open("w", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(["Group", "fold_idx", "tau", "coverage@0.5", "fppi", "precision", "recall",
+                            "f1@0.5", "ap50", "tp", "fp", "fn", "total_gt", "images",
+                            "nms_iou", "K_per_GT"])
+
+        for gname in groups_name:
+            row = g_row_dict[gname]
+            ap50_value = g_ap50_dict[gname]
+            cov, fppi, prec, rec, f1 = metrics_from_row(row)
+
+            with outpg.open("a", newline="") as f:
+                w = csv.writer(f)
+                w.writerow([f"{gname}", f"{fold_idx}", f"{TAU:.2f}", f"{cov:.6f}", f"{fppi:.6f}", f"{prec:.6f}", f"{rec:.6f}", f"{f1:.6f}",
+                            f"{ap50_value:.6f}", row["TP"], row["FP"], row["FN"], row["total_gt"], row["images"],
+                            f"{NMS_IOU:.2f}", K])
+
+
+
         if args.proto == 'topk_cluster':
             print(f"Per-class ap results for K_{K}_{args.proto}_C_{args.num_clusters}_fold_{fold_idx} [saved] {kind} metrics -> {outp}")
         else:
             print(f"Per-class ap results for K_{K}_{args.proto}_fold_{fold_idx} [saved] {kind} metrics -> {outp}")
 
-    write_csv_tot("STRICT", strict_rows, tot_ap_result)
-    #     write_csv("RELAXED", relaxed_rows[cname], ap50_relaxed)
+    write_csv_tot("STRICT", strict_rows, tot_ap_result, group_rows, g_tot_ap_result)
     #
     #
     # def write_map_summary(kind: str, ap_dict: Dict[str, float]):
@@ -492,7 +456,7 @@ if __name__ == "__main__":
     os.environ["CUDA_VISIBLE_DEVICES"] = args.device_id
 
     # Prototype setting: take top-K IoU embeddings **per GT** from the TRAIN (80%) images
-    PROTO_TOP_PER_GT: Union[int, List[int]] = [1, 2, 3, 4, 5]
+    PROTO_TOP_PER_GT: Union[int, List[int]] = [2] #[1, 2, 3, 4, 5]
     Ks: Iterable[int] = PROTO_TOP_PER_GT if isinstance(PROTO_TOP_PER_GT, (list, tuple)) else [int(PROTO_TOP_PER_GT)]
 
     print(f"Load Class Embedding Vectors\n")
@@ -525,16 +489,16 @@ if __name__ == "__main__":
         #     run(args, splits, k, fold_idx=5)
 
         ######################################
-        # args.proto = "topk_raw"
-        # for k in Ks:
-        #     run(args, splits, k, fold_idx=5)
+        args.proto = "topk_raw"
+        for k in Ks:
+            run(args, splits, k, fold_idx=5)
 
-        args.proto = 'topk_cluster'
-        cluster_list = [15, 20]
-        for cluster in cluster_list:
-            args.num_clusters = cluster
-            for k in Ks:
-                run(args, splits, k, fold_idx=5)
+        # args.proto = 'topk_cluster'
+        # cluster_list = [15]
+        # for cluster in cluster_list:
+        #     args.num_clusters = cluster
+        #     for k in Ks:
+        #         run(args, splits, k, fold_idx=5)
 
 
 

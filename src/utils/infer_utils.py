@@ -3,9 +3,11 @@ from pathlib import Path
 from typing import Dict, List, Tuple, Optional, Any, Iterable, Union
 import numpy as np
 import argparse
+from collections import defaultdict
 
 from PIL import Image, ImageOps, ImageDraw, ImageFont
 import torch
+from pycparser.ply.yacc import default_lr
 from sklearn.cluster import KMeans
 from transformers import Owlv2Processor, Owlv2ForObjectDetection
 
@@ -132,70 +134,15 @@ def split_80_20(imgs: List[str]) -> Tuple[set, set]:
     return set(shuffled[:n_train]), set(shuffled[n_train:])
 
 
-def build_class_protos_topk(
-        packs: Dict[str, dict],
-        K: int,
-        splits: Dict[str, Tuple[set, set]],
-        args: Optional[argparse.Namespace] = None,
-) -> Dict[str, np.ndarray]:
-    """
-    For each class, build a prototype by taking top-K IoU embeddings **per GT**
-    from TRAIN images only (80%). Fallbacks to mean of all train embs if meta is missing.
-    """
+def get_consensus(args, class_emb_dicts):
     protos = {}
-    for cname, obj in packs.items():
-        embs: torch.Tensor = obj["embeddings"].float()
-        meta: List[dict] = obj.get("metadata", [])
-        if embs.numel() == 0 or not meta:
-            # fallback: mean of all embs (L2->mean->L2)
-            e = l2norm_t(embs, dim=-1).cpu().numpy().astype(np.float32)
-            if e.size == 0:
-                print(f"[proto/K={K}] {cname}: no embeddings; skipping.")
-                continue
-            p = e.mean(axis=0);
-            p /= (np.linalg.norm(p) + 1e-12)
-            protos[cname] = p.astype(np.float32)
-            print(f"[proto/K={K}] {cname}: fallback mean over ALL ({len(e)})")
-            continue
-
-        train_set, _ = splits[cname]
-        # index entries that are in TRAIN images
-        idx_train = [i for i, m in enumerate(meta) if m.get("image_path") in train_set]
-        if not idx_train:
-            # fallback: mean of all embs
-            e = l2norm_t(embs, dim=-1).cpu().numpy().astype(np.float32)
-            p = e.mean(axis=0)
-            p /= (np.linalg.norm(p) + 1e-12)
-            protos[cname] = p.astype(np.float32)
-            print(f"[proto/K={K}] {cname}: no train embs; fallback ALL ({len(e)})")
-            continue
-
-        per_group: Dict[Tuple[str, int], List[Tuple[int, float]]] = {}
-        for i in idx_train:
-            m = meta[i]
-            imgp = m.get("image_path", "")
-            gid = int(m.get("gt_id", -1))
-            iou = float(m.get("iou", 0.0))
-            per_group.setdefault((imgp, gid), []).append((i, iou))
-
-        selected: List[int] = []
-        for key, lst in per_group.items():
-            lst.sort(key=lambda t: t[1], reverse=True)
-            take = lst[:max(1, K)]
-            selected.extend([i for (i, _) in take])
-
-        if not selected:
-            # final fallback on TRAIN subset
-            selected = idx_train[:max(1, K)]
-
+    for cname, E in class_emb_dicts.items():
         if args.proto == "topk_raw":
-            E = embs.index_select(0, torch.tensor(selected, dtype=torch.long))
             e = l2norm_t(E, dim=-1).cpu().numpy().astype(np.float32)
             protos[cname] = e
 
         elif args.proto == "topk_cluster":
             num_clusters = args.num_clusters
-            E = embs.index_select(0, torch.tensor(selected, dtype=torch.long))
             E_np = E.cpu().numpy().astype(np.float32)
 
             if len(E_np) <= num_clusters:
@@ -217,15 +164,87 @@ def build_class_protos_topk(
             protos[cname] = np.stack(centroids_mean, axis=0)
 
         elif args.proto == "topk_avg":
-            E = embs.index_select(0, torch.tensor(selected, dtype=torch.long))
             e = l2norm_t(E, dim=-1).cpu().numpy().astype(np.float32)
             p = e.mean(axis=0)
             p /= (np.linalg.norm(p) + 1e-12)
             protos[cname] = p.astype(np.float32)
 
-        print(
-            f"[proto/K={K}] {cname}: train_imgs={len(train_set)}  groups={len(per_group)}  used_embs={len(selected)}")
     return protos
+
+
+def build_class_protos_topk(
+        packs: Dict[str, dict],
+        K: int,
+        splits: Dict[str, Tuple[set, set]],
+        group_name: Dict[str, List[str]],
+        args: Optional[argparse.Namespace] = None,
+) -> [Dict[str, np.ndarray], Dict[str, np.ndarray]]:
+    """
+    For each class, build a prototype by taking top-K IoU embeddings **per GT**
+    from TRAIN images only (80%). Fallbacks to mean of all train embs if meta is missing.
+    """
+    group_emb_tot = defaultdict(list)
+    class_emb_tot = {}
+    for cname, obj in packs.items():
+        embs: torch.Tensor = obj["embeddings"].float()
+        meta: List[dict] = obj.get("metadata", [])
+        if embs.numel() == 0 or not meta:
+            # fallback: mean of all embs (L2->mean->L2)
+            e = l2norm_t(embs, dim=-1).cpu().numpy().astype(np.float32)
+            if e.size == 0:
+                print(f"[proto/K={K}] {cname}: no embeddings; skipping.")
+                continue
+            p = e.mean(axis=0);
+            p /= (np.linalg.norm(p) + 1e-12)
+            # protos[cname] = p.astype(np.float32)
+            print(f"[proto/K={K}] {cname}: fallback mean over ALL ({len(e)})")
+            continue
+
+        train_set, _ = splits[cname]
+        # index entries that are in TRAIN images
+        idx_train = [i for i, m in enumerate(meta) if m.get("image_path") in train_set]
+        if not idx_train:
+            # fallback: mean of all embs
+            e = l2norm_t(embs, dim=-1).cpu().numpy().astype(np.float32)
+            p = e.mean(axis=0)
+            p /= (np.linalg.norm(p) + 1e-12)
+            # protos[cname] = p.astype(np.float32)
+            print(f"[proto/K={K}] {cname}: no train embs; fallback ALL ({len(e)})")
+            continue
+
+        per_group: Dict[Tuple[str, int], List[Tuple[int, float]]] = {}
+        for i in idx_train:
+            m = meta[i]
+            imgp = m.get("image_path", "")
+            gid = int(m.get("gt_id", -1))
+            iou = float(m.get("iou", 0.0))
+            per_group.setdefault((imgp, gid), []).append((i, iou))
+
+        selected: List[int] = []
+        for key, lst in per_group.items():
+            lst.sort(key=lambda t: t[1], reverse=True)
+            take = lst[:max(1, K)]
+            selected.extend([i for (i, _) in take])
+
+        if not selected:
+            # final fallback on TRAIN subset
+            selected = idx_train[:max(1, K)]
+
+        gname = next(group for group, members in group_name.items() if cname in members)
+        group_emb_tot[gname].append(embs.index_select(0, torch.tensor(selected, dtype=torch.long)))
+        class_emb_tot[cname] = embs.index_select(0, torch.tensor(selected, dtype=torch.long))
+
+
+    new_group_emb_tot = {}
+    for tmp_gname, emb_list in group_emb_tot.items():
+        new_group_emb_tot[tmp_gname] = torch.cat(emb_list, dim=0)
+    protos_group = get_consensus(args, new_group_emb_tot)
+    protos_class = get_consensus(args, class_emb_tot)
+
+    print(
+        f"[proto/K={K}] {cname}: train_imgs={len(train_set)}  groups={len(per_group)}  used_embs={len(selected)}")
+
+    return protos_group, protos_class
 
 
 def split_per_class_80_20(packs: Dict[str, dict]) -> Dict[str, Tuple[set, set]]:
