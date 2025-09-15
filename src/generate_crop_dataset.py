@@ -26,8 +26,8 @@ from transformers import Owlv2Processor, Owlv2ForObjectDetection
 from utils.infer_utils import *
 
 # ========= Config =========
-SRC_ROOT = Path("/home/dromii_shared/obstacle_subclass").resolve()
-# SRC_ROOT = Path("../dataset/sample_data").resolve() # dataset: class/{images,labels}
+# SRC_ROOT = Path("/home/dromii_shared/obstacle_subclass").resolve()
+SRC_ROOT = Path("../dataset/sample_data").resolve() # dataset: class/{images,labels}
 PILES_DIR = Path("../crop_dataset").resolve()  # output piles: right.pt, hard_wrong.pt, wrong.pt
 MODEL_NAME = "google/owlv2-large-patch14-ensemble"
 
@@ -226,6 +226,9 @@ def mine_class(cname: str, all_imgs = None):
 
     if all_imgs is None:
         all_imgs = get_img_path(cname)
+    else:
+        all_imgs = {Path(p) for p in all_imgs}
+        all_imgs = sorted(all_imgs)
 
     lbl_dir = SRC_ROOT / cname / "labels"
     do_tiles = (cname.lower() not in {s.lower() for s in TILE_EXCEPT})
@@ -354,7 +357,11 @@ if __name__ == "__main__":
 
     device_id = sys.argv[1] if sys.argv[1] != "-" else "0"
     class_label = sys.argv[2] if sys.argv[2] != "-" else None
-    seed = int(sys.argv[3] if sys.argv[3] != "-" else 42)
+    seed = int(sys.argv[3]) if sys.argv[3] != "-" else 42
+
+    # device_id = "0"
+    # class_label = "Headstone_without_Mound"
+    # seed = 42
 
     random.seed(seed)
     np.random.seed(seed)
