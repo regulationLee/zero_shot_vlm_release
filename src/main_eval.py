@@ -168,13 +168,16 @@ def run(args, splits):
                 s_strict_G = np.max(S_G, axis=1)
 
 
+
+
+
             # # ---------- VISUALIZE_modified by Gyue (STRICT) ----------
             if args.visualization:
                 visualize_result(args, img_path, cname, img, gt_xyxy, s_strict, boxes)
 
             group_cand[img_id][group_name].append((boxes, s_strict, gt_xyxy))
 
-            # For single-point metrics (τ + NMS + TOP_K)
+            # # ------------- Evaluate Candidate Predictions For single-point metrics (τ + NMS + TOP_K)
             keep_tau = np.where(s_strict >= args.tau)[0]
             keep_tau_G = np.where(s_strict_G >= args.tau)[0]
             pb, ps = (
@@ -231,7 +234,7 @@ def run(args, splits):
                         ap_pred_strict[cname].append((img_id, float(s_), b_.astype(np.float32)))
                         ap_pred_group[group_name].append((img_id, float(s_), b_.astype(np.float32)))
 
-    # -------- postprocessing for group_post ------------
+    # -------- Evaluate Candidate Predictions after postprocessing for group_post ------------
     for tmp_img_id, group_dict in group_cand.items():
         for tmp_g_name, cand_list in group_dict.items():
             tmp_boxes_filtered = []
@@ -336,7 +339,7 @@ if __name__ == "__main__":
     args.class_groups_id = CLASS_GROUPS_ID
 
     # args.eval_sample = True
-    # args.fold_cv = True
+    args.fold_cv = True
 
     random.seed(args.seed)
     np.random.seed(args.seed)
@@ -354,7 +357,7 @@ if __name__ == "__main__":
     # Build per-class splits (80/20) once
     if args.fold_cv:
         print(f"Data split for 5-fold cross validation\n")
-        splits = create_5fold_splits(packs)
+        splits = create_5fold_splits(packs, args.seed)
         for fold_idx, split in splits.items():
             for k in Ks:
                 print(f"Evaluation for {args.proto}_K_{k}_fold: {fold_idx}")
