@@ -197,7 +197,7 @@ def build_class_protos_topk(
             if e.size == 0:
                 print(f"[proto/K={K}] {cname}: no embeddings; skipping.")
                 continue
-            p = e.mean(axis=0);
+            p = e.mean(axis=0)
             p /= (np.linalg.norm(p) + 1e-12)
             # protos[cname] = p.astype(np.float32)
             print(f"[proto/K={K}] {cname}: fallback mean over ALL ({len(e)})")

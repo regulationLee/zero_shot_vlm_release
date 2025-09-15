@@ -181,7 +181,7 @@ def run(args, splits):
                 if keep_tau.size > 0 else (np.zeros((0, 4), np.float32), np.zeros((0,), np.float32))
 
             pb_G, ps_G = (
-                boxes[keep_tau], s_strict_G[keep_tau]) \
+                boxes[keep_tau_G], s_strict_G[keep_tau_G]) \
                 if keep_tau_G.size > 0 else (np.zeros((0, 4), np.float32), np.zeros((0,), np.float32))
 
             if len(pb) > 0:
@@ -204,7 +204,7 @@ def run(args, splits):
 
             if len(pb_G) > 0:
                 kept_G = nms_xyxy(pb_G, ps_G, args.nms_iou)
-                pb_G, ps_G = pb[kept_G], ps[kept_G]
+                pb_G, ps_G = pb_G[kept_G], ps_G[kept_G]
                 if args.top_k and len(ps_G) > args.top_k:
                     topk_G = ps_G.argsort()[::-1][:args.top_k]
                     pb_G, ps_G = pb_G[topk_G], ps_G[topk_G]
