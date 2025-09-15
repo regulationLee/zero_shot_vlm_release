@@ -9,10 +9,6 @@ from PIL import Image, ImageOps, ImageDraw, ImageFont
 import torch
 from transformers import Owlv2Processor, Owlv2ForObjectDetection
 
-from utils.infer_utils import *
-
-IOU_MATCH=0.30
-
 # ========= Metrics helpers =========
 def mask_scores(S: np.ndarray, allowed_ix: List[int]) -> Tuple[np.ndarray, np.ndarray]:
     if not allowed_ix:
@@ -30,8 +26,13 @@ def match_and_score(pb, ps, gt_boxes, iou_thr):
     if len(pb)==0 and len(gt_boxes)==0: return 0,0,0,0
     if len(pb)==0: return 0,0,len(gt_boxes),0
     if len(gt_boxes)==0: return 0,len(pb),0,0
-    order=ps.argsort()[::-1]; pb=pb[order]
-    ious=iou_xyxy(pb,gt_boxes); matched=set(); tp=fp=0
+    order=ps.argsort()[::-1]
+    pb=pb[order]
+
+    from utils.infer_utils import iou_xyxy
+    ious=iou_xyxy(pb,gt_boxes)
+    matched=set(); tp=fp=0
+
     for p in range(len(pb)):
         g=int(np.argmax(ious[p]))
         if ious[p,g]>=iou_thr and g not in matched:
@@ -64,7 +65,7 @@ def ensure_dirs(base_viz: Path, base_metrics: Path):
 # ----- AP@0.5 helpers -----
 def compute_ap50(preds: List[Tuple[str, float, np.ndarray]],
                  gts_per_image: Dict[str, np.ndarray],
-                 iou_thr: float = IOU_MATCH) -> float:
+                 iou_thr: float = 0.3) -> float:
     """
     preds: list of (img_id, score, box[4]) with boxes in [0,1] xyxy
     gts_per_image: img_id -> array [G,4] in [0,1] xyxy
@@ -89,6 +90,8 @@ def compute_ap50(preds: List[Tuple[str, float, np.ndarray]],
         if gts.shape[0] == 0:
             fp[i] = 1.0
             continue
+
+        from utils.infer_utils import iou_xyxy
         ious = iou_xyxy(box[None, :], gts).reshape(-1)  # [G]
         g = int(np.argmax(ious))
         if ious[g] >= iou_thr:
@@ -117,6 +120,94 @@ def compute_ap50(preds: List[Tuple[str, float, np.ndarray]],
     idx = np.where(mrec[1:] != mrec[:-1])[0]
     ap = float(np.sum((mrec[idx + 1] - mrec[idx]) * mpre[idx + 1]))
     return ap
+
+
+def write_csv_tot(
+        kind,
+        row_dict, ap50_dict,
+        g_row_dict, g_ap50_dict,
+        g_post_row_dict, g_post_ap50_dict,
+        class_names, groups_name,
+        args):
+    base_metrics = args.metric_dir / f"k{args.K}"
+
+    if args.proto == 'topk_cluster':
+        outp = (base_metrics / kind / f"K_{args.K}_{args.proto}_C_{args.num_clusters}_ap50_total.csv")
+        outpg = (base_metrics / kind / f"K_{args.K}_{args.proto}_C_{args.num_clusters}_ap50_total_group.csv")
+        outpg_post = (base_metrics / kind / f"K_{args.K}_{args.proto}_C_{args.num_clusters}_ap50_total_group_post.csv")
+    else:
+        outp = (base_metrics / kind / f"K_{args.K}_{args.proto}_ap50_total.csv")
+        outpg = (base_metrics / kind / f"K_{args.K}_{args.proto}_ap50_total_group.csv")
+        outpg_post = (base_metrics / kind / f"K_{args.K}_{args.proto}_ap50_total_group_post.csv")
+
+    outp.parent.mkdir(parents=True, exist_ok=True)
+    outpg.parent.mkdir(parents=True, exist_ok=True)
+    outpg_post.parent.mkdir(parents=True, exist_ok=True)
+
+    # per-class
+    if not outp.exists():
+        with outp.open("w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["Class", "fold_idx", "tau", "coverage@0.5", "fppi", "precision", "recall",
+                        "f1@0.5", "ap50", "tp", "fp", "fn", "total_gt", "images",
+                        "nms_iou", "K_per_GT"])
+
+    for cname in class_names:
+        row = row_dict[cname]
+        ap50_value = ap50_dict[cname]
+        cov, fppi, prec, rec, f1 = metrics_from_row(row)
+
+        with outp.open("a", newline="") as f:
+            w = csv.writer(f)
+            w.writerow([f"{cname}", f"{args.fold_idx}", f"{args.tau:.2f}", f"{cov:.6f}", f"{fppi:.6f}", f"{prec:.6f}", f"{rec:.6f}", f"{f1:.6f}",
+                        f"{ap50_value:.6f}", row["TP"], row["FP"], row["FN"], row["total_gt"], row["images"],
+                        f"{args.nms_iou:.2f}", args.K])
+
+    # per-group
+    if not outpg.exists():
+        with outpg.open("w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["Group", "fold_idx", "tau", "coverage@0.5", "fppi", "precision", "recall",
+                        "f1@0.5", "ap50", "tp", "fp", "fn", "total_gt", "images",
+                        "nms_iou", "K_per_GT"])
+
+    for gname in groups_name:
+        row = g_row_dict[gname]
+        ap50_value = g_ap50_dict[gname]
+        cov, fppi, prec, rec, f1 = metrics_from_row(row)
+
+        with outpg.open("a", newline="") as f:
+            w = csv.writer(f)
+            w.writerow([f"{gname}", f"{args.fold_idx}", f"{args.tau:.2f}", f"{cov:.6f}", f"{fppi:.6f}", f"{prec:.6f}", f"{rec:.6f}", f"{f1:.6f}",
+                        f"{ap50_value:.6f}", row["TP"], row["FP"], row["FN"], row["total_gt"], row["images"],
+                        f"{args.nms_iou:.2f}", args.K])
+
+    # per-group_post
+    if not outpg_post.exists():
+        with outpg_post.open("w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["Group", "fold_idx", "tau", "coverage@0.5", "fppi", "precision", "recall",
+                        "f1@0.5", "ap50", "tp", "fp", "fn", "total_gt", "images",
+                        "nms_iou", "K_per_GT"])
+
+    for gname in groups_name:
+        row = g_post_row_dict[gname]
+        ap50_value = g_post_ap50_dict[gname]
+        cov, fppi, prec, rec, f1 = metrics_from_row(row)
+
+        with outpg_post.open("a", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(
+                [f"{gname}", f"{args.fold_idx}", f"{args.tau:.2f}", f"{cov:.6f}", f"{fppi:.6f}", f"{prec:.6f}",
+                 f"{rec:.6f}", f"{f1:.6f}",
+                 f"{ap50_value:.6f}", row["TP"], row["FP"], row["FN"], row["total_gt"], row["images"],
+                 f"{args.nms_iou:.2f}", args.K])
+
+    if args.proto == 'topk_cluster':
+        print(f"Per-class ap results for K_{args.K}_{args.proto}_C_{args.num_clusters}_fold_{args.fold_idx} [saved] {kind} metrics -> {outp}")
+    else:
+        print(f"Per-class ap results for K_{args.K}_{args.proto}_fold_{args.fold_idx} [saved] {kind} metrics -> {outp}")
+
 
 # ========= Viz fallback (draw best box even if below tau) =========
 def draw_top1_fallback(img, boxes, scores, tau, font, color=(255,0,0)):
@@ -168,7 +259,6 @@ def draw_top1_fallback_scale(img: Image.Image, boxes: np.ndarray, scores: np.nda
     return img_resized_padded
 
 
-
 def resize_with_padding(img: Image.Image, target_size=(768, 768)):
     ow, oh = img.size
     tw, th = target_size
@@ -185,7 +275,6 @@ def resize_with_padding(img: Image.Image, target_size=(768, 768)):
     return img_padded, scale, pad_x, pad_y
 
 
-# --- 박스 좌표를 padded 이미지 기준으로 변환 ---
 def scale_boxes_to_padded_image(boxes, orig_size, scale, pad_x, pad_y):
     ow, oh = orig_size
     boxes_scaled = boxes.copy()
@@ -211,3 +300,53 @@ def draw_box_with_text(draw, box, text, color):
 
     draw.text((x1, max(0, y1 - text_size[1])), text, fill=(255,255,255), font=font)
 
+
+def visualize_result(args, img_path, cname, img, gt_xyxy, s_strict, boxes):
+    try:
+        font = ImageFont.truetype("DejaVuSans.ttf", 16)
+    except:
+        font = ImageFont.load_default()
+
+    base_viz = args.vis_dir / f"k{args.K}"
+    TAU_VIZ = args.tau
+    NMS_IOU_VIS = args.NMS_IOU_VIS
+
+    # Visualization uses the same τ and NMS as metrics
+    TOP_K_VIS = 30
+
+    keep_v = np.where(s_strict >= TAU_VIZ)[0]
+    vb, vs = (boxes[keep_v], s_strict[keep_v]) if keep_v.size > 0 else (
+        np.zeros((0, 4), np.float32), np.zeros((0,), np.float32)
+    )
+    if len(vb) > 0:
+        from utils.infer_utils import iou_xyxy, nms_xyxy
+        kept = nms_xyxy(vb, vs, NMS_IOU_VIS)
+        vb, vs = vb[kept], vs[kept]
+        if TOP_K_VIS and len(vs) > TOP_K_VIS:
+            topk = vs.argsort()[::-1][:TOP_K_VIS]
+            vb, vs = vb[topk], vs[topk]
+
+    img_s, scale, pad_x, pad_y = resize_with_padding(img, (768, 768))
+
+    gt_scaled = scale_boxes_to_padded_image(gt_xyxy, img.size, scale, pad_x, pad_y)
+    vb_scaled = scale_boxes_to_padded_image(vb, img.size, scale, pad_x, pad_y)
+
+    draw = ImageDraw.Draw(img_s)
+    W, H = img_s.size
+
+    for g in gt_scaled:
+        draw_box_with_text(draw, g, "GT", (0, 255, 0))
+
+    if len(vb_scaled) == 0:
+        img_s = draw_top1_fallback_scale(img_s, boxes, s_strict, TAU_VIZ, font, color=(255, 0, 0))
+    else:
+        for b, s in zip(vb_scaled, vs):
+            draw_box_with_text(draw, b, f"{cname}:{s:.2f}", (0, 0, 255))
+
+    (base_viz / "STRICT" / cname).mkdir(parents=True, exist_ok=True)
+    if args.proto == 'topk_cluster':
+        img_s.save(
+            base_viz / "STRICT" / cname / f"{img_path.stem}_{args.proto}_cluster_{args.num_clusters}_tau{TAU_VIZ:.2f}_nms{NMS_IOU_VIS:.2f}.jpg")
+    else:
+        img_s.save(
+            base_viz / "STRICT" / cname / f"{img_path.stem}_{args.proto}_tau{TAU_VIZ:.2f}_nms{NMS_IOU_VIS:.2f}.jpg")

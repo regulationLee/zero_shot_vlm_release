@@ -11,6 +11,9 @@ from pycparser.ply.yacc import default_lr
 from sklearn.cluster import KMeans
 from transformers import Owlv2Processor, Owlv2ForObjectDetection
 
+from utils.model_utils import *
+
+
 def l2norm_t(x: torch.Tensor, dim=-1, eps=1e-8):
     return x / x.norm(p=2, dim=dim, keepdim=True).clamp_min(eps)
 
