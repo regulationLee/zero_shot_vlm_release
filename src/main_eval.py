@@ -160,8 +160,12 @@ def run(args, splits):
             # else:
             #     s_strict = np.max(S, axis=1)
 
-            s_strict = np.max(S, axis=1)
-            s_strict_G = np.max(S_G, axis=1)
+            if print(len(np.shape(S))) == 0:
+                s_strict = np.max(S, axis=1)
+                s_strict_G = np.max(S_G, axis=1)
+            else:
+                s_strict = S
+                s_strict_G = S_G
 
             # # ---------- VISUALIZE_modified by Gyue (STRICT) ----------
             if args.visualization:
