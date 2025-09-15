@@ -309,7 +309,7 @@ def visualize_result(args, img_path, cname, img, gt_xyxy, s_strict, boxes):
 
     base_viz = args.vis_dir / f"k{args.K}"
     TAU_VIZ = args.tau
-    NMS_IOU_VIS = args.NMS_IOU_VIS
+    NMS_IOU_VIS = args.nms_iou
 
     # Visualization uses the same τ and NMS as metrics
     TOP_K_VIS = 30
