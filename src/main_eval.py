@@ -160,12 +160,13 @@ def run(args, splits):
             # else:
             #     s_strict = np.max(S, axis=1)
 
-            if print(len(np.shape(S))) == 0:
-                s_strict = np.max(S, axis=1)
-                s_strict_G = np.max(S_G, axis=1)
-            else:
+            if len(np.shape(S)) == 1:
                 s_strict = S
                 s_strict_G = S_G
+            else:
+                s_strict = np.max(S, axis=1)
+                s_strict_G = np.max(S_G, axis=1)
+
 
             # # ---------- VISUALIZE_modified by Gyue (STRICT) ----------
             if args.visualization:
@@ -379,7 +380,7 @@ if __name__ == "__main__":
         #     run(args, splits, k, fold_idx=5)
 
         ######################################
-        args.proto = "topk_avg"
+        args.proto = "topk_raw"
         for k in Ks:
             print(f"Evaluation for {args.proto}_K_{k}_temp_eval")
             args.K = k
