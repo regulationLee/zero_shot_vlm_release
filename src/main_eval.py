@@ -355,8 +355,8 @@ if __name__ == "__main__":
         print(f"Data split for 5-fold cross validation\n")
         splits = create_5fold_splits(packs)
         for fold_idx, split in splits.items():
-            print(f"Evaluation for fold: {fold_idx}")
             for k in Ks:
+                print(f"Evaluation for {args.proto}_K_{k}_fold: {fold_idx}")
                 args.K = k
                 args.fold_idx = fold_idx
                 run(args, split)
@@ -381,6 +381,7 @@ if __name__ == "__main__":
         ######################################
         args.proto = "topk_avg"
         for k in Ks:
+            print(f"Evaluation for {args.proto}_K_{k}_temp_eval")
             args.K = k
             run(args, splits)
 
