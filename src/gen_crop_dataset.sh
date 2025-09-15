@@ -17,5 +17,5 @@ nohup python generate_crop_dataset.py 1 single_tree 42 > z_crop_data_single_tree
 
 #wait
 
-nohup python generate_crop_dataset.py 0 with_crop 42 > z_crop_data_with_crop.log 2>&1 &
+nohup python generate_crop_dataset.py 1 with_crop 42 > z_crop_data_with_crop.log 2>&1 &
 nohup python generate_crop_dataset.py 1 without_crop 42 > z_crop_data_without_crop.log 2>&1 &
