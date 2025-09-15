@@ -7,6 +7,11 @@ from typing import Dict, List, Tuple, Any, Iterable, Union
 import numpy as np
 from PIL import Image, ImageOps, ImageDraw, ImageFont
 import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torchvision import transforms
+import torchvision
+
 from transformers import Owlv2Processor, Owlv2ForObjectDetection
 
 from utils.infer_utils import *
@@ -104,3 +109,29 @@ def run_detector_with_tiling(img, MIN_AREA, DEVICE, do_tiles=True):
         B = B[keep]
         E = E[keep]
     return B, E
+
+
+def make_backbone(backbone_name: str, num_classes=1):
+    name = backbone_name.lower()
+    if name == "mobilenet_v3_small":
+        m = torchvision.models.mobilenet_v3_small(weights=None)
+        in_feat = m.classifier[0].in_features
+        m.classifier = nn.Sequential(
+            nn.Linear(in_feat, 128),
+            nn.Hardswish(),
+            nn.Dropout(0.1),
+            nn.Linear(128, num_classes)
+        )
+        return m
+    elif name == "resnet18":
+        m = torchvision.models.resnet18(weights=None)
+        in_feat = m.fc.in_features
+        m.fc = nn.Linear(in_feat, num_classes)
+        return m
+    elif name == "convnext_tiny":
+        m = torchvision.models.convnext_tiny(weights=None)
+        in_feat = m.classifier[2].in_features
+        m.classifier[2] = nn.Linear(in_feat, num_classes)
+        return m
+    else:
+        raise ValueError(f"Unknown backbone: {backbone_name}")

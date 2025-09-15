@@ -341,7 +341,7 @@ def generate_crop_dataset(splits, DEVICE):
 
     for cname in classes:
         for fold_idx, split in splits.items():
-            all_images = split[fold_idx][class_label]
+            all_images = split[class_label][0]
 
             piles = mine_class(cname, all_images, DEVICE)
             base = PILES_DIR / cname

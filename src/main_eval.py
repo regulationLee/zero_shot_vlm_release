@@ -167,17 +167,27 @@ def run(args, splits):
                 s_strict = np.max(S, axis=1)
                 s_strict_G = np.max(S_G, axis=1)
 
+            ### ----------------- refine prediction uses Binary Classifier --------------
+            if args.binary_classifier:
+                classifier, tf_eval, crop_size, ctx = load_cnn_for_class(args.cnn_dir, cname, args.device)
 
+                xb = crops_to_tensor(img, boxes, tf_eval, context=ctx).to(args.device, non_blocking=True)
+                logits = classifier(xb).squeeze(-1)
+                prob_owl = torch.sigmoid(logits).detach().cpu().numpy().astype(np.float32)
 
+                mask_true = prob_owl >= float(args.thr_use)
+                mask_false = ~mask_true
 
+                boxes, s_strict = boxes[mask_true], s_strict[mask_true]
+                boxes_false, s_strict_false = boxes[mask_false], s_strict[mask_false]
 
-            # # ---------- VISUALIZE_modified by Gyue (STRICT) ----------
+            ### ---------- VISUALIZE_modified by Gyue (STRICT) ----------
             if args.visualization:
                 visualize_result(args, img_path, cname, img, gt_xyxy, s_strict, boxes)
 
             group_cand[img_id][group_name].append((boxes, s_strict, gt_xyxy))
 
-            # # ------------- Evaluate Candidate Predictions For single-point metrics (τ + NMS + TOP_K)
+            ### ------------- Evaluate Candidate Predictions For single-point metrics (τ + NMS + TOP_K)
             keep_tau = np.where(s_strict >= args.tau)[0]
             keep_tau_G = np.where(s_strict_G >= args.tau)[0]
             pb, ps = (
@@ -306,6 +316,7 @@ if __name__ == "__main__":
     OUT_IDX = Path("../index").resolve()
     VIZ_DIR = Path("../results/viz_fixed_5").resolve()  # visualizations (now grouped by k<K>)
     METRICS_DIR = Path("../results/metrics_fixed_5").resolve() # per-class CSVs (grouped by k<K>)
+    CNN_DIR = Path("cnn_models_roi_on_fly").resolve()
 
     parser = argparse.ArgumentParser()
     parser.add_argument('-seed', "--seed", type=int, default=42)
@@ -322,6 +333,9 @@ if __name__ == "__main__":
                         help="IoU threshold for TP/FN (coverage@0.5 in your headers originally")
     parser.add_argument('-p', "--proto", type=str, default='topk_avg',
                         help="['topk_avg', 'topk_raw', 'topk_cluster']")
+    parser.add_argument('-bc', "--binary_classifier", action='store_true')
+    parser.add_argument('-bct', "--thr_use", type=float, default=0.50)
+
     parser.add_argument('-nc', "--num_clusters", type=int, default=4)
     parser.add_argument('-sample', "--eval_sample", action='store_true')
     parser.add_argument('-fcv', "--fold_cv", action='store_true')
@@ -355,11 +369,13 @@ if __name__ == "__main__":
     print(f"Load Class Embedding Vectors\n")
     packs = load_pos_packs(args.out_idx)
 
+    splits = create_5fold_splits(packs, args.seed)
+
     # Build per-class splits (80/20) once
     if args.fold_cv:
         print(f"Data split for 5-fold cross validation\n")
-        splits = create_5fold_splits(packs, args.seed)
         for fold_idx, split in splits.items():
+            args.cnn_dir = CNN_DIR / f"{args.seed}_fold_{fold_idx}"
             for k in Ks:
                 print(f"Evaluation for {args.proto}_K_{k}_fold: {fold_idx}")
                 args.K = k
@@ -379,25 +395,26 @@ if __name__ == "__main__":
             #         run(args, split, k, fold_idx)
     else:
         print(f"Data split for simple evaluation\n")
-        splits = split_per_class_80_20(packs)
-        # for k in Ks:
-        #     run(args, splits, k, fold_idx=5)
+        fold_idx = 0
+        split = splits[fold_idx]
+        args.cnn_dir = CNN_DIR / f"{args.seed}_fold_{fold_idx}"
+        for k in Ks:
+            print(f"Evaluation for {args.proto}_K_{k}_fold: {fold_idx}")
+            args.K = k
+            args.fold_idx = fold_idx
+            run(args, split)
 
         ######################################
-        args.proto = "topk_raw"
-        for k in Ks:
-            print(f"Evaluation for {args.proto}_K_{k}_temp_eval")
-            args.K = k
-            run(args, splits)
+        # args.proto = "topk_raw"
+        # for k in Ks:
+        #     run(args, split, k, fold_idx)
 
         # args.proto = 'topk_cluster'
-        # cluster_list = [15]
+        # cluster_list = [20]
         # for cluster in cluster_list:
         #     args.num_clusters = cluster
         #     for k in Ks:
-        #         run(args, splits, k, fold_idx=5)
-
-
+        #         run(args, split, k, fold_idx)
 
 
 

@@ -1,4 +1,4 @@
-import os, csv, random
+import os, csv, random, json
 from pathlib import Path
 from typing import Dict, List, Tuple, Optional, Any, Iterable, Union
 import numpy as np
@@ -7,6 +7,7 @@ from collections import defaultdict
 
 from PIL import Image, ImageOps, ImageDraw, ImageFont
 import torch
+from torchvision import transforms
 from pycparser.ply.yacc import default_lr
 from sklearn.cluster import KMeans
 from transformers import Owlv2Processor, Owlv2ForObjectDetection
@@ -308,3 +309,69 @@ def resolve_groups(packs, class_groups_raw):
         if ok: groups_resolved[gname] = sorted(list(set(ok)))
         # print(f"[groups] {gname}: members={ok if ok else []}  missing={miss if miss else []}")
     return groups_resolved
+
+
+def load_cnn_for_class(cnn_dir: Path, cname: str, DEVICE):
+    """Load model + best.json + transform config."""
+    ckpt_path = cnn_dir/cname/"model.pt"
+    meta_path = cnn_dir/cname/"best.json"
+    if not ckpt_path.exists():
+        raise FileNotFoundError(f"missing CNN for {cname}: {ckpt_path}")
+    ckpt = torch.load(ckpt_path, map_location="cpu")
+    meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+
+    backbone = ckpt.get("backbone", meta.get("backbone", "mobilenet_v3_small"))
+    crop_size = int(ckpt.get("crop_size", meta.get("crop",{}).get("size", 224)))
+    context   = float(ckpt.get("context", meta.get("crop",{}).get("context", 0.10)))
+    norm_imnet= bool(ckpt.get("normalize_imagenet", meta.get("normalize_imagenet", True)))
+
+    from utils.model_utils import make_backbone
+    model = make_backbone(backbone, 1).to(DEVICE)
+    model.load_state_dict(ckpt["state_dict"], strict=True)
+    model.eval()
+
+    # eval transforms
+    norm = transforms.Normalize(mean=[0.485,0.456,0.406], std=[0.229,0.224,0.225]) if norm_imnet \
+           else transforms.Normalize(mean=[0.5,0.5,0.5], std=[0.5,0.5,0.5])
+    tf = transforms.Compose([
+        transforms.Resize((crop_size, crop_size)),
+        transforms.ToTensor(),
+        norm,
+    ])
+    print(f"[CNN] {cname}: backbone={backbone} crop={crop_size} ctx={context:.2f} norm_imnet={norm_imnet}")
+    return model, tf, crop_size, context
+
+def norm_to_abs(xyxy_norm, w, h):
+    x1 = float(xyxy_norm[0])*w; y1 = float(xyxy_norm[1])*h
+    x2 = float(xyxy_norm[2])*w; y2 = float(xyxy_norm[3])*h
+    x1,x2 = min(x1,x2), max(x1,x2)
+    y1,y2 = min(y1,y2), max(y1,y2)
+    return [x1,y1,x2,y2]
+
+def expand_and_clamp_box(xyxy, w, h, ctx=0.10):
+    x1,y1,x2,y2 = xyxy
+    bw = max(1.0, x2-x1); bh = max(1.0, y2-y1)
+    cx = (x1+x2)/2.0; cy=(y1+y2)/2.0
+    bw2 = bw * (1.0 + 2*ctx); bh2 = bh * (1.0 + 2*ctx)
+    x1n = max(0.0, cx - bw2/2.0)
+    y1n = max(0.0, cy - bh2/2.0)
+    x2n = min(float(w-1), cx + bw2/2.0)
+    y2n = min(float(h-1), cy + bh2/2.0)
+    return [x1n,y1n,x2n,y2n]
+
+def crops_to_tensor(img: Image.Image, boxes_xyxy_norm: np.ndarray, tf: transforms.Compose, context: float) -> torch.Tensor:
+    """Vectorized-ish: crop each box with context and stack into a batch tensor."""
+    w,h = img.size
+    crops = []
+    for b in boxes_xyxy_norm:
+        x1,y1,x2,y2 = norm_to_abs(b, w, h)
+        if min(x2-x1, y2-y1) < 4:
+            tile = Image.new("RGB", (max(4, int(x2-x1)), max(4, int(y2-y1))), (0,0,0))
+            crops.append(tf(tile))
+            continue
+        x1n,y1n,x2n,y2n = expand_and_clamp_box([x1,y1,x2,y2], w, h, ctx=context)
+        crop = img.crop((x1n,y1n,x2n,y2n))
+        crops.append(tf(crop))
+    if len(crops)==0:
+        return torch.zeros((0,3,224,224), dtype=torch.float32)
+    return torch.stack(crops, dim=0)

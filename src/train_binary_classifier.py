@@ -8,9 +8,12 @@
 # ==== CONFIG (EDIT ME) ====
 from pathlib import Path
 import torch
+import sys
 
-PILES_DIR = Path("crop_dataset")               # expects piles_v2/<class>/{right,hard_wrong,wrong}.pt
-OUT_DIR   = Path("cnn_models_roi_on_fly")   # results per class
+from utils.infer_utils import *
+
+PILES_DIR = Path("../rop_dataset")               # expects piles_v2/<class>/{right,hard_wrong,wrong}.pt
+OUT_DIR   = Path("../cnn_models_roi_on_fly")   # results per class
 CLASSES   = None                           # None => discover; or list like ["house","factory"]
 
 # Sampler: per-epoch NEG:POS ratio and hard:easy mix among negatives
@@ -123,8 +126,10 @@ def stratified_images_80_20(obj_right, obj_hard, obj_other, seed: int):
     neg_only_images = list(neg_only_images); rng.shuffle(neg_only_images)
 
     def _split(lst):
-        n = len(lst); n_tr = int(round(n * 0.80))
-        return set(lst[:n_tr]), set(lst[n_tr:])
+        n = len(lst)
+        n_tr = int(round(n * 0.80))
+        # return set(lst[:n_tr]), set(lst[n_tr:])
+        return set(lst[:]), set()
 
     pos_tr, pos_val = _split(pos_images)
     neg_tr, neg_val = _split(neg_only_images)
@@ -477,94 +482,114 @@ def train_one_class(cname, right, hard, other, train_imgs, val_imgs):
     return best, {"status":"ok"}
 
 # ==== DRIVER ====
-def main():
-    set_seed(7)
+def train_class_binary_classifier(cname, DEVICE, inter_path):
+    # set_seed(7)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     classes = CLASSES if CLASSES is not None else discover_classes(PILES_DIR)
     print("Classes:", classes)
 
     all_rows = []
-    for cname in classes:
-        r_path = PILES_DIR/cname/"right.pt"
-        h_path = PILES_DIR/cname/"hard_wrong.pt"
-        o_path = PILES_DIR/cname/"wrong.pt"
+    # for cname in classes:
+    r_path = PILES_DIR/cname/inter_path/"right.pt"
+    h_path = PILES_DIR/cname/inter_path/"hard_wrong.pt"
+    o_path = PILES_DIR/cname/inter_path/"wrong.pt"
 
-        if not r_path.exists():
-            print(f"[skip] {cname}: missing right.pt.")
-            continue
+    if not r_path.exists():
+        print(f"[skip] {cname}: missing right.pt.")
+        return
 
-        right = load_pile(r_path)
-        hard  = load_or_empty(h_path, cname)
-        other = load_or_empty(o_path, cname)
+    right = load_pile(r_path)
+    hard  = load_or_empty(h_path, cname)
+    other = load_or_empty(o_path, cname)
 
-        total_true  = len(right["meta"])
-        total_hard  = len(hard["meta"])
-        total_other = len(other["meta"])
-        print(f"\n[{cname}] TOTAL  True={total_true}  HardWrong={total_hard}  OtherWrong={total_other}")
+    total_true  = len(right["meta"])
+    total_hard  = len(hard["meta"])
+    total_other = len(other["meta"])
+    print(f"\n[{cname}] TOTAL  True={total_true}  HardWrong={total_hard}  OtherWrong={total_other}")
 
-        # by-image split
-        train_imgs, val_imgs = stratified_images_80_20(right, hard, other, seed=SPLIT_SEED)
+    # by-image split
+    train_imgs, val_imgs = stratified_images_80_20(right, hard, other, seed=SPLIT_SEED)
 
-        best, info = train_one_class(cname, right, hard, other, train_imgs, val_imgs)
+    best, info = train_one_class(cname, right, hard, other, train_imgs, val_imgs)
 
-        row = {"class": cname,
-               "neg_per_pos": NEG_PER_POS, "hard_fraction": HARD_FRACTION,
-               "status": info.get("status",""),
-               "split_seed": SPLIT_SEED, "crop_size": CROP_SIZE, "context": BOX_CONTEXT,
-               "backbone": BACKBONE, "finetune_mode": FINETUNE_MODE,
-               "batch_size": BATCH_SIZE, "lr": LR, "weight_decay": WEIGHT_DECAY}
+    row = {"class": cname,
+           "neg_per_pos": NEG_PER_POS, "hard_fraction": HARD_FRACTION,
+           "status": info.get("status",""),
+           "split_seed": SPLIT_SEED, "crop_size": CROP_SIZE, "context": BOX_CONTEXT,
+           "backbone": BACKBONE, "finetune_mode": FINETUNE_MODE,
+           "batch_size": BATCH_SIZE, "lr": LR, "weight_decay": WEIGHT_DECAY}
 
-        save_dir = OUT_DIR/cname
-        save_dir.mkdir(parents=True, exist_ok=True)
+    save_dir = OUT_DIR/cname/inter_path
+    save_dir.mkdir(parents=True, exist_ok=True)
 
-        if best is not None and best["state_dict"] is not None:
-            model = make_backbone(BACKBONE, 1, pretrained=False)
-            model = set_finetune_mode(model, "full")  # doesn’t matter for loading
-            model.load_state_dict(best["state_dict"], strict=True)
-            torch.save({"state_dict": best["state_dict"],
-                        "backbone": BACKBONE,
-                        "finetune_mode": FINETUNE_MODE,
-                        "crop_size": CROP_SIZE,
-                        "context": BOX_CONTEXT,
-                        "normalize_imagenet": USE_IMAGENET_NORMALIZE},
-                       save_dir/"model.pt")
+    if best is not None and best["state_dict"] is not None:
+        model = make_backbone(BACKBONE, 1, pretrained=False)
+        model = set_finetune_mode(model, "full")  # doesn’t matter for loading
+        model.load_state_dict(best["state_dict"], strict=True)
+        torch.save({"state_dict": best["state_dict"],
+                    "backbone": BACKBONE,
+                    "finetune_mode": FINETUNE_MODE,
+                    "crop_size": CROP_SIZE,
+                    "context": BOX_CONTEXT,
+                    "normalize_imagenet": USE_IMAGENET_NORMALIZE},
+                   save_dir/"model.pt")
 
-            meta = {
-                "class": cname,
-                "best_f1": best["f1"],
-                "best_epoch": best["epoch"],
-                "metrics": best["metrics"],
-                "threshold": best["threshold"],
-                "split_seed": SPLIT_SEED,
-                "neg_per_pos": NEG_PER_POS,
-                "hard_fraction": HARD_FRACTION,
-                "backbone": BACKBONE,
-                "finetune_mode": FINETUNE_MODE,
-                "train_cfg": {"batch_size": BATCH_SIZE, "lr": LR, "weight_decay": WEIGHT_DECAY,
-                              "early_stopping": {"patience": EARLY_STOP_PATIENCE, "min_delta": EARLY_STOP_MIN_DELTA}},
-                "crop": {"size": CROP_SIZE, "context": BOX_CONTEXT, "skip_tiny_px": SKIP_TINY_PX},
-            }
-            (save_dir/"best.json").write_text(json.dumps(meta, indent=2))
+        meta = {
+            "class": cname,
+            "best_f1": best["f1"],
+            "best_epoch": best["epoch"],
+            "metrics": best["metrics"],
+            "threshold": best["threshold"],
+            "split_seed": SPLIT_SEED,
+            "neg_per_pos": NEG_PER_POS,
+            "hard_fraction": HARD_FRACTION,
+            "backbone": BACKBONE,
+            "finetune_mode": FINETUNE_MODE,
+            "train_cfg": {"batch_size": BATCH_SIZE, "lr": LR, "weight_decay": WEIGHT_DECAY,
+                          "early_stopping": {"patience": EARLY_STOP_PATIENCE, "min_delta": EARLY_STOP_MIN_DELTA}},
+            "crop": {"size": CROP_SIZE, "context": BOX_CONTEXT, "skip_tiny_px": SKIP_TINY_PX},
+        }
+        (save_dir/"best.json").write_text(json.dumps(meta, indent=2))
 
-            row.update({"best_f1": best["f1"], "best_epoch": best["epoch"],
-                        "precision": best["metrics"]["precision"], "recall": best["metrics"]["recall"],
-                        "threshold": best["threshold"]})
-            print(f"[{cname}] Saved best -> {save_dir/'model.pt'}  (thr={best['threshold']:.2f})")
-        else:
-            row.update({"best_f1": -1, "best_epoch": -1, "precision": 0.0, "recall": 0.0, "threshold": 0.5})
+        row.update({"best_f1": best["f1"], "best_epoch": best["epoch"],
+                    "precision": best["metrics"]["precision"], "recall": best["metrics"]["recall"],
+                    "threshold": best["threshold"]})
+        print(f"[{cname}] Saved best -> {save_dir/'model.pt'}  (thr={best['threshold']:.2f})")
+    else:
+        row.update({"best_f1": -1, "best_epoch": -1, "precision": 0.0, "recall": 0.0, "threshold": 0.5})
 
-        all_rows.append(row)
+    # all_rows.append(row)
 
     # Save CSV of results
-    results_df = pd.DataFrame(all_rows)
+    results_df = pd.DataFrame(row)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    results_csv = OUT_DIR/f"cnn_results_{ts}.csv"
+    results_csv = OUT_DIR/f"cnn_results_{ts}_{cname}_{inter_path}.csv"
     results_df.to_csv(results_csv, index=False)
     print(f"\nSaved results CSV -> {results_csv}")
-    return results_df
+    # return results_df
 
 if __name__ == "__main__":
-    main()
+    OUT_IDX = Path("../index").resolve()
+
+    device_id = sys.argv[1] if sys.argv[1] != "-" else "0"
+    class_label = sys.argv[2] if sys.argv[2] != "-" else None
+    seed = int(sys.argv[3]) if sys.argv[3] != "-" else 42
+
+    set_seed(seed)
+
+    os.environ["CUDA_VISIBLE_DEVICES"] = device_id
+    DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    packs = load_pos_packs(OUT_IDX)
+    splits = create_5fold_splits(packs, seed)
+
+    if class_label is not None:
+        print("Class:", class_label)
+
+        for fold_idx, _ in splits.items():
+            inter_path = f"{seed}_fold_{fold_idx}"
+            piles = train_class_binary_classifier(class_label, DEVICE, inter_path)
+
 
 
