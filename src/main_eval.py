@@ -334,7 +334,7 @@ if __name__ == "__main__":
     args.class_groups_raw = CLASS_GROUPS_RAW
     args.class_groups_id = CLASS_GROUPS_ID
 
-    args.eval_sample = True
+    # args.eval_sample = True
     # args.fold_cv = True
 
     random.seed(args.seed)

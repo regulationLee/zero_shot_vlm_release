@@ -1,11 +1,11 @@
 #!/bin/bash
 
 ###### visualization
-nohup python main_eval.py -p topk_avg -t 0.91 > avg.log 2>&1 &
-nohup python main_eval.py -p topk_raw -t 0.91 > raw.log 2>&1 &
-nohup python main_eval.py -p topk_cluster -t 0.91 -nc 5 > cluster5.log 2>&1 &
-nohup python main_eval.py -p topk_cluster -t 0.91 -nc 15 > cluster15.log 2>&1 &
-nohup python main_eval.py -p topk_cluster -t 0.91 -nc 30 > cluster30.log 2>&1 &
+nohup python main_eval.py -p topk_avg -t 0.91 -fcv > avg.log 2>&1 &
+nohup python main_eval.py -p topk_raw -t 0.91 -fcv > raw.log 2>&1 &
+nohup python main_eval.py -p topk_cluster -t 0.91 -nc 5 -fcv > cluster5.log 2>&1 &
+nohup python main_eval.py -p topk_cluster -t 0.91 -nc 15 -fcv > cluster15.log 2>&1 &
+nohup python main_eval.py -p topk_cluster -t 0.91 -nc 30 -fcv > cluster30.log 2>&1 &
 
 #tau_list=(0.95 0.97 0.99)
 #
