@@ -5,7 +5,7 @@ nohup python main_eval.py -p topk_avg -t 0.91 -vis > avg.log 2>&1 &
 nohup python main_eval.py -p topk_raw -t 0.91 -vis > raw.log 2>&1 &
 nohup python main_eval.py -p topk_cluster -t 0.91 -nc 5 -vis > cluster5.log 2>&1 &
 nohup python main_eval.py -p topk_cluster -t 0.91 -nc 15 -vis > cluster15.log 2>&1 &
-nohup python main_eval.py -p topk_cluster -t 0.91 -nc 30 -vis > cluster15.log 2>&1 &
+nohup python main_eval.py -p topk_cluster -t 0.91 -nc 30 -vis > cluster30.log 2>&1 &
 
 #tau_list=(0.95 0.97 0.99)
 #
