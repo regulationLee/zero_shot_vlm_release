@@ -13,7 +13,7 @@ from utils.infer_utils import *
 from utils.eval_utils import *
 
 MODEL_NAME = "google/owlv2-large-patch14-ensemble"
-DEVICE     = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+# DEVICE     = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 # if torch.backends.mps.is_available():
 #     DEVICE = torch.device("mps")
@@ -28,12 +28,11 @@ STRIDE, CORE   = PATCH-OVERLAP, 250
 TILE_EXCEPT    = {"group_of_trees"}  # case-insensitive
 
 
-proc = Owlv2Processor.from_pretrained(MODEL_NAME)
-model = Owlv2ForObjectDetection.from_pretrained(MODEL_NAME).to(DEVICE).eval()
-
-
 @torch.no_grad()
-def infer_boxes_and_embs(img: Image.Image):
+def infer_boxes_and_embs(img: Image.Image, DEVICE):
+    proc = Owlv2Processor.from_pretrained(MODEL_NAME)
+    model = Owlv2ForObjectDetection.from_pretrained(MODEL_NAME).to(DEVICE).eval()
+
     inp = proc(images=img, return_tensors="pt").to(DEVICE)
     fmap = model.image_embedder(inp.pixel_values)[0]
 
@@ -48,13 +47,13 @@ def infer_boxes_and_embs(img: Image.Image):
     return boxes, embs
 
 
-def run_detector_with_tiling(img, MIN_AREA, do_tiles=True):
+def run_detector_with_tiling(img, MIN_AREA, DEVICE, do_tiles=True):
     W, H = img.size
     all_boxes = []
     all_embs = []
 
     # full
-    b, e = infer_boxes_and_embs(img)
+    b, e = infer_boxes_and_embs(img, DEVICE)
     all_boxes.append(b)
     all_embs.append(e)
 

@@ -129,7 +129,7 @@ def run(args, splits):
                 embs = data["embs"]
             else:
                 print(f'{npz_file.name} embedding extracting.')
-                boxes, embs = run_detector_with_tiling(img, args.min_area, do_tiles)
+                boxes, embs = run_detector_with_tiling(img, args.min_area, args.device, do_tiles)
                 np.savez(npz_file, boxes=boxes, embs=embs)
 
             if len(embs) == 0:
@@ -346,6 +346,7 @@ if __name__ == "__main__":
     torch.manual_seed(args.seed)
 
     os.environ["CUDA_VISIBLE_DEVICES"] = args.device_id
+    args.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     # Prototype setting: take top-K IoU embeddings **per GT** from the TRAIN (80%) images
     PROTO_TOP_PER_GT: Union[int, List[int]] = [1, 2, 3, 4, 5]

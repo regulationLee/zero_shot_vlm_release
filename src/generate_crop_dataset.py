@@ -26,8 +26,8 @@ from transformers import Owlv2Processor, Owlv2ForObjectDetection
 from utils.infer_utils import *
 
 # ========= Config =========
-# SRC_ROOT = Path("/home/dromii_shared/obstacle_subclass").resolve()
-SRC_ROOT = Path("../dataset/sample_data").resolve() # dataset: class/{images,labels}
+SRC_ROOT = Path("/home/dromii_shared/obstacle_subclass").resolve()
+# SRC_ROOT = Path("../dataset/sample_data").resolve() # dataset: class/{images,labels}
 PILES_DIR = Path("../crop_dataset").resolve()  # output piles: right.pt, hard_wrong.pt, wrong.pt
 MODEL_NAME = "google/owlv2-large-patch14-ensemble"
 
@@ -46,11 +46,11 @@ PATCH, OVERLAP = 1008, 500
 STRIDE, CORE = PATCH - OVERLAP, 250
 TILE_EXCEPT = {"group_of_trees"}  # case-insensitive
 
-# Repro
-RANDOM_SEED = 42
-random.seed(RANDOM_SEED)
-np.random.seed(RANDOM_SEED)
-torch.manual_seed(RANDOM_SEED)
+# # Repro
+# RANDOM_SEED = 42
+# random.seed(RANDOM_SEED)
+# np.random.seed(RANDOM_SEED)
+# torch.manual_seed(RANDOM_SEED)
 
 
 # ========= Utils =========
@@ -107,8 +107,8 @@ def load_image(path: Path) -> Image.Image:
 
 # ========= OWLv2 =========
 @torch.no_grad()
-def infer_boxes_and_embs(img: Image.Image) -> Tuple[np.ndarray, np.ndarray]:
-    DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+def infer_boxes_and_embs(img: Image.Image, DEVICE) -> Tuple[np.ndarray, np.ndarray]:
+    # DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     proc = Owlv2Processor.from_pretrained(MODEL_NAME)
     model = Owlv2ForObjectDetection.from_pretrained(MODEL_NAME).to(DEVICE).eval()
@@ -129,14 +129,14 @@ def infer_boxes_and_embs(img: Image.Image) -> Tuple[np.ndarray, np.ndarray]:
 
 
 @torch.no_grad()
-def run_detector_with_tiling(img: Image.Image, do_tiles: bool):
+def run_detector_with_tiling(img: Image.Image, DEVICE, do_tiles: bool):
     """Aggregate proposals from full image + tiles. Also track tile-origin flag."""
     W, H = img.size
     all_boxes = []
     all_embs = []
     all_from_tile = []
     # full
-    b, e = infer_boxes_and_embs(img)
+    b, e = infer_boxes_and_embs(img, DEVICE)
     all_boxes.append(b)
     all_embs.append(e)
     all_from_tile.append(np.zeros((b.shape[0],), dtype=bool))
@@ -221,7 +221,7 @@ def get_img_path(cname):
 
 
 # ========= Mining per class =========
-def mine_class(cname: str, all_imgs = None):
+def mine_class(cname: str, all_imgs = None, DEVICE="0"):
     print(f"\n[mine] class={cname}")
 
     if all_imgs is None:
@@ -244,7 +244,7 @@ def mine_class(cname: str, all_imgs = None):
         gt = read_gt_yolo(lbl_dir / f"{img_path.stem}.txt")
         gt_xyxy = boxes_cxcywh_to_xyxy_norm(gt[:, 1:5]) if gt.shape[0] else np.zeros((0, 4), np.float32)
 
-        boxes, embs, from_tile = run_detector_with_tiling(img, do_tiles=do_tiles)
+        boxes, embs, from_tile = run_detector_with_tiling(img, DEVICE, do_tiles=do_tiles)
         if len(embs) == 0:
             print(f"[{cname}/{img_path.name}] props=0")
             continue
@@ -332,7 +332,7 @@ def mine_class(cname: str, all_imgs = None):
 
 
 # ========= Orchestrate =========
-def generate_crop_dataset(splits):
+def generate_crop_dataset(splits, DEVICE):
     ensure_dir(PILES_DIR)
 
     # discover classes by folder names that contain images/
@@ -343,7 +343,7 @@ def generate_crop_dataset(splits):
         for fold_idx, split in splits.items():
             all_images = split[fold_idx][class_label]
 
-            piles = mine_class(cname, all_images)
+            piles = mine_class(cname, all_images, DEVICE)
             base = PILES_DIR / cname
             finalize_and_save_pile(piles["right"], base / f"{seed}_fold_{fold_idx}" / "right.pt", cname)
             finalize_and_save_pile(piles["hard_wrong"], base / f"{seed}_fold_{fold_idx}" / "hard_wrong.pt", cname)
@@ -368,6 +368,7 @@ if __name__ == "__main__":
     torch.manual_seed(seed)
 
     os.environ["CUDA_VISIBLE_DEVICES"] = device_id
+    DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     packs = load_pos_packs(OUT_IDX)
     splits = create_5fold_splits(packs, seed)
@@ -378,7 +379,7 @@ if __name__ == "__main__":
         for fold_idx, split in splits.items():
             all_images = split[class_label][0]
 
-            piles = mine_class(class_label, all_images)
+            piles = mine_class(class_label, all_images, DEVICE)
             base = PILES_DIR / class_label
             finalize_and_save_pile(piles["right"], base / f"{seed}_fold_{fold_idx}" / "right.pt", class_label)
             finalize_and_save_pile(piles["hard_wrong"], base / f"{seed}_fold_{fold_idx}" / "hard_wrong.pt", class_label)
@@ -386,4 +387,4 @@ if __name__ == "__main__":
 
         print(f"\nDone. {class_label} crop dataset saved under 'crop_dataset/{class_label}/right,hard_wrong,wrong.pt'.")
     else:
-        generate_crop_dataset(splits)
+        generate_crop_dataset(splits, DEVICE)
