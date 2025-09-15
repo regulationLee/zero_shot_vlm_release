@@ -237,7 +237,6 @@ def build_class_protos_topk(
         group_emb_tot[gname].append(embs.index_select(0, torch.tensor(selected, dtype=torch.long)))
         class_emb_tot[cname] = embs.index_select(0, torch.tensor(selected, dtype=torch.long))
 
-
     new_group_emb_tot = {}
     for tmp_gname, emb_list in group_emb_tot.items():
         new_group_emb_tot[tmp_gname] = torch.cat(emb_list, dim=0)

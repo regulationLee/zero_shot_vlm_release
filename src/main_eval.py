@@ -143,18 +143,25 @@ def run(args, splits):
 
             # cosine to all prototypes
             E = embs / (np.linalg.norm(embs, axis=1, keepdims=True) + 1e-12)
-            if args.proto == 'topk_avg':
-                Pmat = P
-            else:
-                Pmat = class_protos[cname]
+            # if args.proto == 'topk_avg':
+            #     Pmat = P
+            # else:
+            #     Pmat = class_protos[cname]
+
+            Pmat = class_protos[cname]
+            PmatG = class_protos[group_name]
 
             S = cosine_mat(E, Pmat)  # [N,C]
+            S_G = cosine_mat(E, PmatG)  # [N,C]
 
-            # -- STRICT --
-            if args.proto == 'topk_avg':
-                s_strict, _ = mask_scores(S, allowed_strict)
-            else:
-                s_strict = np.max(S, axis=1)
+            # # -- STRICT --
+            # if args.proto == 'topk_avg':
+            #     s_strict, _ = mask_scores(S, allowed_strict)
+            # else:
+            #     s_strict = np.max(S, axis=1)
+
+            s_strict = np.max(S, axis=1)
+            s_strict_G = np.max(S_G, axis=1)
 
             # # ---------- VISUALIZE_modified by Gyue (STRICT) ----------
             if args.visualization:
@@ -164,9 +171,14 @@ def run(args, splits):
 
             # For single-point metrics (τ + NMS + TOP_K)
             keep_tau = np.where(s_strict >= args.tau)[0]
+            keep_tau_G = np.where(s_strict_G >= args.tau)[0]
             pb, ps = (
                 boxes[keep_tau], s_strict[keep_tau]) \
                 if keep_tau.size > 0 else (np.zeros((0, 4), np.float32), np.zeros((0,), np.float32))
+
+            pb_G, ps_G = (
+                boxes[keep_tau], s_strict_G[keep_tau]) \
+                if keep_tau_G.size > 0 else (np.zeros((0, 4), np.float32), np.zeros((0,), np.float32))
 
             if len(pb) > 0:
                 kept = nms_xyxy(pb, ps, args.nms_iou)
@@ -185,6 +197,15 @@ def run(args, splits):
             R["total_gt"] += len(gt_xyxy)
             R["images"] += 1
             R["fp_count"] += fp
+
+            if len(pb_G) > 0:
+                kept_G = nms_xyxy(pb_G, ps_G, args.nms_iou)
+                pb_G, ps_G = pb[kept_G], ps[kept_G]
+                if args.top_k and len(ps_G) > args.top_k:
+                    topk_G = ps_G.argsort()[::-1][:args.top_k]
+                    pb_G, ps_G = pb_G[topk_G], ps_G[topk_G]
+
+            tp, fp, fn, cov = match_and_score(pb_G, ps_G, gt_xyxy, args.ap_iou)
 
             G = group_rows[group_name]
             G["TP"] += tp
@@ -309,7 +330,7 @@ if __name__ == "__main__":
     args.class_groups_raw = CLASS_GROUPS_RAW
     args.class_groups_id = CLASS_GROUPS_ID
 
-    # args.eval_sample = True
+    args.eval_sample = True
     # args.fold_cv = True
 
     random.seed(args.seed)
@@ -354,7 +375,7 @@ if __name__ == "__main__":
         #     run(args, splits, k, fold_idx=5)
 
         ######################################
-        args.proto = "topk_raw"
+        args.proto = "topk_avg"
         for k in Ks:
             args.K = k
             run(args, splits)
