@@ -151,7 +151,7 @@ def run_detector_with_tiling(img: Image.Image, DEVICE, do_tiles: bool):
         for y0 in ys:
             for x0 in xs:
                 tile = img.crop((x0, y0, x0 + PATCH, y0 + PATCH))
-                tb, te = infer_boxes_and_embs(tile)
+                tb, te = infer_boxes_and_embs(tile, DEVICE)
                 if tb.shape[0] == 0: continue
                 px = np.stack([tb[:, 0] * PATCH + x0, tb[:, 1] * PATCH + y0,
                                tb[:, 2] * PATCH + x0, tb[:, 3] * PATCH + y0], axis=1)
