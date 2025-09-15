@@ -149,7 +149,7 @@ def run(args, splits):
             #     Pmat = class_protos[cname]
 
             Pmat = class_protos[cname]
-            PmatG = class_protos[group_name]
+            PmatG = group_protos[group_name]
 
             S = cosine_mat(E, Pmat)  # [N,C]
             S_G = cosine_mat(E, PmatG)  # [N,C]
