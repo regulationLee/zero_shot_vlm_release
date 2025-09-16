@@ -168,7 +168,8 @@ def run(args, splits):
 
             ### ----------------- refine prediction uses Binary Classifier --------------
             if args.binary_classifier:
-                classifier, tf_eval, crop_size, ctx = load_cnn_for_class(args.cnn_dir, cname, args.device)
+                cnn_dir = args.cnn_dir / cname / args.inter_dir
+                classifier, tf_eval, crop_size, ctx = load_cnn_for_class(cnn_dir, cname, args.device)
 
                 xb = crops_to_tensor(img, boxes, tf_eval, context=ctx).to(args.device, non_blocking=True)
                 logits = classifier(xb).squeeze(-1)
@@ -343,6 +344,7 @@ if __name__ == "__main__":
 
     # Directory for class embeddings
     args.out_idx = OUT_IDX # where pos_<class>.pt live
+    args.cnn_dir = CNN_DIR
 
     # Directory for evaluation result
     args.vis_dir = VIZ_DIR
@@ -375,7 +377,7 @@ if __name__ == "__main__":
     if args.fold_cv:
         print(f"Data split for 5-fold cross validation\n")
         for fold_idx, split in splits.items():
-            args.cnn_dir = CNN_DIR / f"{args.seed}_fold_{fold_idx}"
+            args.inter_dir = f"{args.seed}_fold_{fold_idx}"
             for k in Ks:
                 print(f"Evaluation for {args.proto}_K_{k}_fold: {fold_idx}")
                 args.K = k
@@ -397,7 +399,7 @@ if __name__ == "__main__":
         print(f"Data split for simple evaluation\n")
         fold_idx = 0
         split = splits[fold_idx]
-        args.cnn_dir = CNN_DIR / f"{args.seed}_fold_{fold_idx}"
+        args.inter_dir = f"{args.seed}_fold_{fold_idx}"
         for k in Ks:
             print(f"Evaluation for {args.proto}_K_{k}_fold: {fold_idx}")
             args.K = k
