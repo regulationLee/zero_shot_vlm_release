@@ -82,11 +82,11 @@ def ensure_dir(p: Path):
 def load_pile(path: Path):
     if not path.exists():
         raise FileNotFoundError(f"Missing pile: {path}")
-    return torch.load(path, map_location="cpu")
+    return torch.load(path, map_location="cpu", weights_only=False)
 
 def load_or_empty(path: Path, cname: str):
     if path.exists():
-        return torch.load(path, map_location="cpu")
+        return torch.load(path, map_location="cpu", weights_only=False)
     return {
         "class": cname,
         "embeddings": torch.zeros((0, 768), dtype=torch.float32),
@@ -486,8 +486,8 @@ def train_class_binary_classifier(cname, DEVICE, inter_path):
     # set_seed(7)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    classes = CLASSES if CLASSES is not None else discover_classes(PILES_DIR)
-    print("Classes:", classes)
+    # classes = CLASSES if CLASSES is not None else discover_classes(PILES_DIR)
+    # print("Classes:", classes)
 
     all_rows = []
     # for cname in classes:
