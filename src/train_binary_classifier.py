@@ -48,8 +48,6 @@ USE_RANDAUG   = True                     # simple RandAugment for robustness
 NUM_WORKERS   = 4
 PIN_MEMORY    = True
 
-DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
 # ==== IMPORTS ====
 import json, random, math, os
 from datetime import datetime
@@ -402,7 +400,7 @@ def set_finetune_mode(model, mode="partial"):
     return model
 
 # ==== TRAIN ONE CLASS ====
-def train_one_class(cname, right, hard, other, train_imgs, val_imgs):
+def train_one_class(cname, right, hard, other, train_imgs, val_imgs, DEVICE):
     # Build index lists
     pos_train = build_index(right, train_imgs, 1)
     hard_train= build_index(hard,  train_imgs, 0)
@@ -511,7 +509,7 @@ def train_class_binary_classifier(cname, DEVICE, inter_path):
     # by-image split
     train_imgs, val_imgs = stratified_images_80_20(right, hard, other, seed=SPLIT_SEED)
 
-    best, info = train_one_class(cname, right, hard, other, train_imgs, val_imgs)
+    best, info = train_one_class(cname, right, hard, other, train_imgs, val_imgs, DEVICE)
 
     row = {"class": cname,
            "neg_per_pos": NEG_PER_POS, "hard_fraction": HARD_FRACTION,
@@ -562,7 +560,7 @@ def train_class_binary_classifier(cname, DEVICE, inter_path):
     # all_rows.append(row)
 
     # Save CSV of results
-    results_df = pd.DataFrame(row)
+    results_df = pd.DataFrame([row])
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     results_csv = save_dir/f"cnn_results_{ts}_{cname}_{inter_path}.csv"
     results_df.to_csv(results_csv, index=False)

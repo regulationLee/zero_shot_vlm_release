@@ -353,11 +353,12 @@ if __name__ == "__main__":
     args.class_groups_id = CLASS_GROUPS_ID
 
     # args.eval_sample = True
-    args.fold_cv = True
+    # args.fold_cv = True
 
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
+    torch.cuda.manual_seed_all(args.seed)
 
     os.environ["CUDA_VISIBLE_DEVICES"] = args.device_id
     args.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
