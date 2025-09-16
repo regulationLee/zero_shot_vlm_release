@@ -396,11 +396,12 @@ def crops_to_tensor(img: Image.Image, boxes_xyxy_norm: np.ndarray, tf: transform
 
     boxes = torch.tensor(boxes_abs, dtype=torch.float32, device=DEVICE)
     batch_idx = torch.zeros(len(boxes), dtype=torch.int32, device=DEVICE)
-    crops = torchvision.ops.roi_align(
-        img_tensor,
-        [boxes],
-        output_size=(224,224),
-        spatial_scale=1.0,
-        aligned=True
-    )
+    with torch.no_grad():
+        crops = torchvision.ops.roi_align(
+            img_tensor,
+            [boxes],
+            output_size=(224,224),
+            spatial_scale=1.0,
+            aligned=True
+        )
     return crops
