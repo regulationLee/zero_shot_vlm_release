@@ -406,7 +406,7 @@ def crops_to_tensor(img: Image.Image, boxes_xyxy_norm: np.ndarray, tf: transform
                 output_size=(224, 224),
                 spatial_scale=1.0,
                 aligned=True
-            )
+            ).cpu()
             crops_out.append(crops_chunk)
     crops = torch.cat(crops_out, dim=0)
 
