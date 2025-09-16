@@ -397,7 +397,7 @@ def crops_to_tensor(img: Image.Image, boxes_xyxy_norm: np.ndarray, tf: transform
     boxes = torch.tensor(boxes_abs, dtype=torch.float32, device=DEVICE)
     batch_idx = torch.zeros(len(boxes), dtype=torch.int32, device=DEVICE)
     crops_out = []
-    chunk_size = 64  # GPU 메모리에 맞게 조정
+    chunk_size = 2048  # GPU 메모리에 맞게 조정
     with torch.no_grad():
         for i in range(0, len(boxes), chunk_size):
             chunk = boxes[i:i + chunk_size]
