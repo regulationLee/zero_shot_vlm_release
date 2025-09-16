@@ -131,14 +131,17 @@ def write_csv_tot(
         args):
     base_metrics = args.metric_dir / f"k{args.K}"
 
+    add_classifier = getattr(args, "binary_classifier", False)
+    suffix = f"_classifier_{args.thr_use}.csv" if add_classifier else ".csv"
+
     if args.proto == 'topk_cluster':
-        outp = (base_metrics / kind / f"K_{args.K}_{args.proto}_C_{args.num_clusters}_ap50_total.csv")
-        outpg = (base_metrics / kind / f"K_{args.K}_{args.proto}_C_{args.num_clusters}_ap50_total_group.csv")
-        outpg_post = (base_metrics / kind / f"K_{args.K}_{args.proto}_C_{args.num_clusters}_ap50_total_group_post.csv")
+        outp = (base_metrics / kind / f"K_{args.K}_{args.proto}_C_{args.num_clusters}_ap50_total{suffix}")
+        outpg = (base_metrics / kind / f"K_{args.K}_{args.proto}_C_{args.num_clusters}_ap50_total_group{suffix}")
+        outpg_post = (base_metrics / kind / f"K_{args.K}_{args.proto}_C_{args.num_clusters}_ap50_total_group_post{suffix}")
     else:
-        outp = (base_metrics / kind / f"K_{args.K}_{args.proto}_ap50_total.csv")
-        outpg = (base_metrics / kind / f"K_{args.K}_{args.proto}_ap50_total_group.csv")
-        outpg_post = (base_metrics / kind / f"K_{args.K}_{args.proto}_ap50_total_group_post.csv")
+        outp = (base_metrics / kind / f"K_{args.K}_{args.proto}_ap50_total{suffix}")
+        outpg = (base_metrics / kind / f"K_{args.K}_{args.proto}_ap50_total_group{suffix}")
+        outpg_post = (base_metrics / kind / f"K_{args.K}_{args.proto}_ap50_total_group_post{suffix}")
 
     outp.parent.mkdir(parents=True, exist_ok=True)
     outpg.parent.mkdir(parents=True, exist_ok=True)

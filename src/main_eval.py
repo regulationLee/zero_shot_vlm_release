@@ -63,7 +63,6 @@ def run(args, splits):
     ap_pred_group_post: Dict[str, List[Tuple[str, float, np.ndarray]]] = {c: [] for c in groups_name}
     gts_by_image: Dict[str, Dict[str, np.ndarray]] = {c: {} for c in class_names}
     group_gts_by_image: Dict[str, Dict[str, np.ndarray]] = {c: {} for c in groups_name}
-    group_post_gts_by_image: Dict[str, Dict[str, np.ndarray]] = {c: {} for c in groups_name}
 
     # inference main loop
     tot_ap_result = {}

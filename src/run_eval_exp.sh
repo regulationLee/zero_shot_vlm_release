@@ -7,6 +7,12 @@ nohup python main_eval.py -p topk_cluster -t 0.91 -nc 5 -fcv > logs/z_cluster_5.
 nohup python main_eval.py -p topk_cluster -t 0.91 -nc 15 -fcv > logs/z_cluster_15.log 2>&1 &
 nohup python main_eval.py -p topk_cluster -t 0.91 -nc 30 -fcv > logs/z_cluster_30.log 2>&1 &
 
+nohup python main_eval.py -p topk_avg -t 0.91 -fcv -bc > logs/z_avg_classifier.log 2>&1 &
+nohup python main_eval.py -p topk_raw -t 0.91 -fcv -bc > logs/z_raw_classifier.log 2>&1 &
+nohup python main_eval.py -p topk_cluster -t 0.91 -nc 5 -fcv -bc > logs/z_cluster_5_classifier.log 2>&1 &
+nohup python main_eval.py -p topk_cluster -t 0.91 -nc 15 -fcv -bc > logs/z_cluster_15_classifier.log 2>&1 &
+nohup python main_eval.py -p topk_cluster -t 0.91 -nc 30 -fcv -bc > logs/z_cluster_30_classifier.log 2>&1 &
+
 #tau_list=(0.95 0.97 0.99)
 #
 #for TAU in "${tau_list[@]}"
