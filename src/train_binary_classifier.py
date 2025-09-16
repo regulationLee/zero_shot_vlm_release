@@ -12,7 +12,7 @@ import sys
 
 from utils.infer_utils import *
 
-PILES_DIR = Path("../rop_dataset")               # expects piles_v2/<class>/{right,hard_wrong,wrong}.pt
+PILES_DIR = Path("../crop_dataset")               # expects piles_v2/<class>/{right,hard_wrong,wrong}.pt
 OUT_DIR   = Path("../cnn_models_roi_on_fly")   # results per class
 CLASSES   = None                           # None => discover; or list like ["house","factory"]
 
@@ -564,7 +564,7 @@ def train_class_binary_classifier(cname, DEVICE, inter_path):
     # Save CSV of results
     results_df = pd.DataFrame(row)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    results_csv = OUT_DIR/f"cnn_results_{ts}_{cname}_{inter_path}.csv"
+    results_csv = save_dir/f"cnn_results_{ts}_{cname}_{inter_path}.csv"
     results_df.to_csv(results_csv, index=False)
     print(f"\nSaved results CSV -> {results_csv}")
     # return results_df

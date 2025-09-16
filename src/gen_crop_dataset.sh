@@ -2,10 +2,10 @@
 
 export HF_HUB_OFFLINE=1
 
-#nohup python generate_crop_dataset.py 0 Headstone_without_Mound 42 > z_crop_data_Headstone_without_Mound.log 2>&1 &
-#nohup python generate_crop_dataset.py 0 Mound_with_Headstone 42 > z_crop_data_Mound_with_Headstone.log 2>&1 &
-#nohup python generate_crop_dataset.py 1 factory 42 > z_crop_data_factory.log 2>&1 &
-#nohup python generate_crop_dataset.py 1 group_of_trees 42 > z_crop_data_group_of_trees.log 2>&1 &
+nohup python generate_crop_dataset.py 0 Headstone_without_Mound 42 > z_crop_data_Headstone_without_Mound.log 2>&1 &
+nohup python generate_crop_dataset.py 0 Mound_with_Headstone 42 > z_crop_data_Mound_with_Headstone.log 2>&1 &
+nohup python generate_crop_dataset.py 1 factory 42 > z_crop_data_factory.log 2>&1 &
+nohup python generate_crop_dataset.py 1 group_of_trees 42 > z_crop_data_group_of_trees.log 2>&1 &
 #
 #wait
 
