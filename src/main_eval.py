@@ -315,7 +315,7 @@ if __name__ == "__main__":
     OUT_IDX = Path("../index").resolve()
     VIZ_DIR = Path("../results/viz_fixed_5").resolve()  # visualizations (now grouped by k<K>)
     METRICS_DIR = Path("../results/metrics_fixed_5").resolve() # per-class CSVs (grouped by k<K>)
-    CNN_DIR = Path("cnn_models_roi_on_fly").resolve()
+    CNN_DIR = Path("../cnn_models_roi_on_fly").resolve()
 
     parser = argparse.ArgumentParser()
     parser.add_argument('-seed', "--seed", type=int, default=42)
