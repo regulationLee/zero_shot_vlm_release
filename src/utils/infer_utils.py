@@ -313,8 +313,8 @@ def resolve_groups(packs, class_groups_raw):
 
 def load_cnn_for_class(cnn_dir: Path, cname: str, DEVICE):
     """Load model + best.json + transform config."""
-    ckpt_path = cnn_dir/cname/"model.pt"
-    meta_path = cnn_dir/cname/"best.json"
+    ckpt_path = cnn_dir/"model.pt"
+    meta_path = cnn_dir/"best.json"
     if not ckpt_path.exists():
         raise FileNotFoundError(f"missing CNN for {cname}: {ckpt_path}")
     ckpt = torch.load(ckpt_path, map_location="cpu")
