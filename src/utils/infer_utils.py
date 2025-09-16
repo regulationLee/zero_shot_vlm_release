@@ -381,10 +381,10 @@ def expand_and_clamp_box(xyxy, w, h, ctx=0.10):
 #         return torch.zeros((0,3,224,224), dtype=torch.float32)
 #     return torch.stack(crops, dim=0)
 
-def crops_to_tensor(img: Image.Image, boxes_xyxy_norm: np.ndarray, tf: transforms.Compose, context: float) -> torch.Tensor:
+def crops_to_tensor(img: Image.Image, boxes_xyxy_norm: np.ndarray, tf: transforms.Compose, DEVICE, context: float) -> torch.Tensor:
     w, h = img.size
     # PIL -> Tensor
-    img_tensor = F.to_tensor(img).unsqueeze(0)  # [1,3,H,W]
+    img_tensor = F.to_tensor(img).unsqueeze(0) .to(DEVICE) # [1,3,H,W]
 
     boxes_abs = []
     for b in boxes_xyxy_norm:
@@ -392,10 +392,10 @@ def crops_to_tensor(img: Image.Image, boxes_xyxy_norm: np.ndarray, tf: transform
         x1n,y1n,x2n,y2n = expand_and_clamp_box([x1,y1,x2,y2], w, h, ctx=context)
         boxes_abs.append([x1n, y1n, x2n, y2n])
     if len(boxes_abs) == 0:
-        return torch.zeros((0,3,224,224), dtype=torch.float32)
+        return torch.zeros((0,3,224,224), dtype=torch.float32, device=DEVICE)
 
-    boxes = torch.tensor(boxes_abs, dtype=torch.float32)
-    batch_idx = torch.zeros(len(boxes), dtype=torch.int32)
+    boxes = torch.tensor(boxes_abs, dtype=torch.float32, device=DEVICE)
+    batch_idx = torch.zeros(len(boxes), dtype=torch.int32, device=DEVICE)
     crops = torchvision.ops.roi_align(
         img_tensor,
         [boxes],
