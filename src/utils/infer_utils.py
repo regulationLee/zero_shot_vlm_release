@@ -396,12 +396,18 @@ def crops_to_tensor(img: Image.Image, boxes_xyxy_norm: np.ndarray, tf: transform
 
     boxes = torch.tensor(boxes_abs, dtype=torch.float32, device=DEVICE)
     batch_idx = torch.zeros(len(boxes), dtype=torch.int32, device=DEVICE)
+    crops_out = []
+    chunk_size = 256  # GPU 메모리에 맞게 조정
     with torch.no_grad():
-        crops = torchvision.ops.roi_align(
-            img_tensor,
-            [boxes],
-            output_size=(224,224),
-            spatial_scale=1.0,
-            aligned=True
-        )
+        for i in range(0, len(boxes), chunk_size):
+            chunk = boxes[i:i + chunk_size]
+            crops_chunk = torchvision.ops.roi_align(
+                img_tensor, [chunk],
+                output_size=(224, 224),
+                spatial_scale=1.0,
+                aligned=True
+            )
+            crops_out.append(crops_chunk)
+    crops = torch.cat(crops_out, dim=0)
+
     return crops
