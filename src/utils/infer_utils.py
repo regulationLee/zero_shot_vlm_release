@@ -363,51 +363,51 @@ def expand_and_clamp_box(xyxy, w, h, ctx=0.10):
     return [x1n,y1n,x2n,y2n]
 
 
-# # original version
-# def crops_to_tensor(img: Image.Image, boxes_xyxy_norm: np.ndarray, tf: transforms.Compose, context: float) -> torch.Tensor:
-#     """Vectorized-ish: crop each box with context and stack into a batch tensor."""
-#     w,h = img.size
-#     crops = []
-#     for b in boxes_xyxy_norm:
-#         x1,y1,x2,y2 = norm_to_abs(b, w, h)
-#         if min(x2-x1, y2-y1) < 4:
-#             tile = Image.new("RGB", (max(4, int(x2-x1)), max(4, int(y2-y1))), (0,0,0))
-#             crops.append(tf(tile))
-#             continue
-#         x1n,y1n,x2n,y2n = expand_and_clamp_box([x1,y1,x2,y2], w, h, ctx=context)
-#         crop = img.crop((x1n,y1n,x2n,y2n))
-#         crops.append(tf(crop))
-#     if len(crops)==0:
-#         return torch.zeros((0,3,224,224), dtype=torch.float32)
-#     return torch.stack(crops, dim=0)
-
-def crops_to_tensor(img: Image.Image, boxes_xyxy_norm: np.ndarray, tf: transforms.Compose, DEVICE, context: float) -> torch.Tensor:
-    w, h = img.size
-    # PIL -> Tensor
-    img_tensor = F.to_tensor(img).unsqueeze(0) .to(DEVICE) # [1,3,H,W]
-
-    boxes_abs = []
+# original version
+def crops_to_tensor(img: Image.Image, boxes_xyxy_norm: np.ndarray, tf: transforms.Compose, context: float) -> torch.Tensor:
+    """Vectorized-ish: crop each box with context and stack into a batch tensor."""
+    w,h = img.size
+    crops = []
     for b in boxes_xyxy_norm:
         x1,y1,x2,y2 = norm_to_abs(b, w, h)
+        if min(x2-x1, y2-y1) < 4:
+            tile = Image.new("RGB", (max(4, int(x2-x1)), max(4, int(y2-y1))), (0,0,0))
+            crops.append(tf(tile))
+            continue
         x1n,y1n,x2n,y2n = expand_and_clamp_box([x1,y1,x2,y2], w, h, ctx=context)
-        boxes_abs.append([x1n, y1n, x2n, y2n])
-    if len(boxes_abs) == 0:
-        return torch.zeros((0,3,224,224), dtype=torch.float32, device=DEVICE)
+        crop = img.crop((x1n,y1n,x2n,y2n))
+        crops.append(tf(crop))
+    if len(crops)==0:
+        return torch.zeros((0,3,224,224), dtype=torch.float32)
+    return torch.stack(crops, dim=0)
 
-    boxes = torch.tensor(boxes_abs, dtype=torch.float32, device=DEVICE)
-    batch_idx = torch.zeros(len(boxes), dtype=torch.int32, device=DEVICE)
-    crops_out = []
-    chunk_size = 2048  # GPU 메모리에 맞게 조정
-    with torch.no_grad():
-        for i in range(0, len(boxes), chunk_size):
-            chunk = boxes[i:i + chunk_size]
-            crops_chunk = torchvision.ops.roi_align(
-                img_tensor, [chunk],
-                output_size=(224, 224),
-                spatial_scale=1.0,
-                aligned=True
-            ).cpu()
-            crops_out.append(crops_chunk)
-    crops = torch.cat(crops_out, dim=0)
-
-    return crops
+# def crops_to_tensor(img: Image.Image, boxes_xyxy_norm: np.ndarray, tf: transforms.Compose, DEVICE, context: float) -> torch.Tensor:
+#     w, h = img.size
+#     # PIL -> Tensor
+#     img_tensor = F.to_tensor(img).unsqueeze(0) .to(DEVICE) # [1,3,H,W]
+#
+#     boxes_abs = []
+#     for b in boxes_xyxy_norm:
+#         x1,y1,x2,y2 = norm_to_abs(b, w, h)
+#         x1n,y1n,x2n,y2n = expand_and_clamp_box([x1,y1,x2,y2], w, h, ctx=context)
+#         boxes_abs.append([x1n, y1n, x2n, y2n])
+#     if len(boxes_abs) == 0:
+#         return torch.zeros((0,3,224,224), dtype=torch.float32, device=DEVICE)
+#
+#     boxes = torch.tensor(boxes_abs, dtype=torch.float32, device=DEVICE)
+#     batch_idx = torch.zeros(len(boxes), dtype=torch.int32, device=DEVICE)
+#     crops_out = []
+#     chunk_size = 8192  # GPU 메모리에 맞게 조정
+#     with torch.no_grad():
+#         for i in range(0, len(boxes), chunk_size):
+#             chunk = boxes[i:i + chunk_size]
+#             crops_chunk = torchvision.ops.roi_align(
+#                 img_tensor, [chunk],
+#                 output_size=(224, 224),
+#                 spatial_scale=1.0,
+#                 aligned=True
+#             ).cpu()
+#             crops_out.append(crops_chunk)
+#     crops = torch.cat(crops_out, dim=0)
+#
+#     return crops

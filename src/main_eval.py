@@ -171,7 +171,8 @@ def run(args, splits):
                 cnn_dir = args.cnn_dir / cname / args.inter_dir
                 classifier, tf_eval, crop_size, ctx = load_cnn_for_class(cnn_dir, cname, args.device)
 
-                xb = crops_to_tensor(img, boxes, tf_eval, args.device, context=ctx).to(args.device, non_blocking=True)
+                xb = crops_to_tensor(img, boxes, tf_eval, context=ctx).to(args.device, non_blocking=True)
+                # xb = crops_to_tensor(img, boxes, tf_eval, args.device, context=ctx).to(args.device, non_blocking=True)
                 logits = classifier(xb).squeeze(-1)
                 prob_owl = torch.sigmoid(logits).detach().cpu().numpy().astype(np.float32)
 
